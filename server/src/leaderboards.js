@@ -1,4 +1,4 @@
-import { saveProfile, topPlayers } from './db.js'
+import { topPlayers } from './db.js'
 import { activePlayers, broadcastAll } from './registry.js'
 
 const REFRESH_MS = 60_000
@@ -13,12 +13,7 @@ async function refresh() {
   try {
     // Fold in progress from people still playing here, so the boards aren't a save
     // behind. Other pods do the same for theirs.
-    await Promise.all(
-      [...activePlayers.values()].map(({ room, client }) => {
-        const member = room.members.get(client.sessionId)
-        return member ? saveProfile(member.session.profile, member.owner) : null
-      }),
-    )
+    await Promise.all([...activePlayers.values()].map(({ room, client }) => room.save(client.sessionId)))
     cached = { ...(await topPlayers(10)), updatedAt: Date.now() }
     broadcastAll('leaderboards', cached)
   } catch (err) {

@@ -6,27 +6,39 @@
 /** `u(48)` -> a CSS length equal to 48 reference pixels. */
 export const u = (n) => `calc(var(--px) * ${n})`
 
-/** For lettering, and the two offers that shine like a rainbow. */
+/** For lettering only (see index.css). */
 export const GRADIENTS = {
   gold: 'linear-gradient(180deg, #fff3a0 0%, #ffd23a 50%, #ffab1a 100%)',
-  rainbow: 'linear-gradient(180deg, #ff8ab0 0%, #ffd06a 26%, #f6ff8a 42%, #8af5a0 58%, #7fd0ff 76%, #c79bff 100%)',
+  /** Along the line, as LEVEL UP! has it. */
+  rainbow: 'linear-gradient(90deg, #c77dff 0%, #6f8cff 18%, #4fd8ff 34%, #5dff8a 50%, #ffe45c 66%, #ff9a4c 82%, #ff6ad5 100%)',
+  pink: 'linear-gradient(180deg, #ffc4f6 0%, #e88cff 55%, #b06cff 100%)',
 }
 
 /** Buttons, cards and bars: flat, like toy bricks (and like index.css asks for). */
 export const COLORS = {
-  orange: '#fbae3c',
-  blue: '#4ca3f8',
-  red: '#ee4751',
-  green: '#5ada3a',
-  pink: '#ec3e9b',
-  grey: '#adb4c1',
-  slate: '#465273',
+  yellow: '#ffc928',
+  purple: '#9450e6',
+  tan: '#d98638',
+  blue: '#3f86ee',
+  magenta: '#b3155c',
+  red: '#e6454f',
+  orange: '#ee8a34',
+  cyan: '#3fc6f5',
+  green: '#6fd62a',
+  pink: '#e0218a',
+  grey: '#8f93a6',
+  slate: '#4b4468',
+  gold: '#f0b428',
 }
 
-/** The studded face of a brick, from a colour or a gradient. */
-export const brick = (face) => (face.includes('gradient') ? { backgroundImage: `var(--studs), ${face}` } : { backgroundColor: face, backgroundImage: 'var(--studs)' })
+/** What every button and bar is outlined with. */
+export const INK = '#17121f'
+export const line = (n = 4) => `${u(n)} solid ${INK}`
 
-/** The dark see-through plate behind numbers. */
-export const PLATE = 'rgba(28, 32, 44, 0.62)'
-/** The solid dark bar behind the level and Grip. */
-export const BAR = '#1f2433'
+/** The studded face of a brick, from a colour. */
+export const brick = (face) => ({ backgroundColor: face, backgroundImage: 'var(--studs)' })
+
+/** The dark see-through plate behind numbers, and behind the guide. */
+export const PLATE = 'rgba(24, 18, 34, 0.66)'
+/** The solid dark bar behind the level. */
+export const BAR = '#221c30'

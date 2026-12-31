@@ -1,101 +1,122 @@
 /**
- * Plays the game with the real rules (shared/) as a sensible free player and prints the
- * pacing: when each stage, body, rebirth and treadmill arrives. Run it after any change
- * to shared/balance.js:
- *
- *   node scripts/balance-sim.mjs [hours=6]
- *
- * The player climbs from Stage 1 every time, up to the highest WIN pad their Grip allows, spends Wins on the best
- * body they can afford and on what the shop sells for good, and trains on their best treadmill (popping two bubbles in
- * three) until the next stage or rebirth is in reach. No levels bought, no daily rewards, no free
- * gifts: a floor, not an average.
+ * How fast the game goes: somebody ordinary plays the real rules (shared/logic.js), and this
+ * prints when they get what. Run it after changing balance.js: `node scripts/balance-sim.mjs`.
  */
-import { BODIES, BUBBLE_EVERY, BUBBLES, CLIMB_RATIO, climbXp, PRODUCTS, rebirthLevel, STEP_INTERVAL, TREADMILLS } from '../shared/balance.js'
+import { CHEST, corruptionAt, EGGS, FOE, GOLDEN_CHANCE, LOOT, PRODUCTS, rebirthLevel, SCYTHES, STAGES, SWING_MS, ZONES } from '../shared/balance.js'
 import { formatNumber } from '../shared/format.js'
-import { addXp, applyRebirth, applyWin, buyProduct, canRebirth, createProfile, isTreadmillOpen, stepXp, unlockBody, walkSpeedOf } from '../shared/logic.js'
-import { STAGES } from '../shared/world.js'
+import { addSwings, addWins, applyRebirth, auraPrice, bestGear, bestTeam, buyProduct, buyScythe, buyZone, canRebirth, createProfile, dropItem, hatchEgg, hitDamage, isZoneOpen, levelStatus, padWins, rollAura, swingGain, takeWins } from '../shared/logic.js'
+import { mulberry32 } from '../shared/rng.js'
 
-const HOURS = Number(process.argv[2]) || 6
-/** Seconds: getting to a treadmill, the win and the way back, buying something, a rebirth. */
-const TO_PAD = 5
-const WIN_BACK = 6
-const TO_SHELF = 10
-const REBIRTH = 8
-/** Nobody climbs in a dead straight line without stopping. */
-const DAWDLE = 1.5
-/** How many climbs in a row before training again: each goes all the way from Stage 1. */
-const CLIMBS = 1
+const PLAYER = {
+  /** Seconds to walk through a stage, home again and to a zone, and to a shelf or egg. */
+  stage: 5, home: 4, shop: 6,
+  /** Foes one swing hits on average, and how much of a fight is swinging. */
+  cleave: 1.7, busy: 0.8,
+  /** How strong they want to be before they try a stage (1 = the recommended Corruption). */
+  brave: 0.7,
+  /** Longest a run may be put off by training (s). */
+  patience: 240,
+  hours: 40,
+}
 
-/** What the bubbles add on average: two in three popped, one every few seconds. */
-const weight = BUBBLES.reduce((sum, b) => sum + b.weight, 0)
-const gap = (BUBBLE_EVERY[0] + BUBBLE_EVERY[1]) / 2 + 1
-const BUBBLE_BOOST = 1 + BUBBLES.reduce((sum, b) => sum + (b.weight / weight) * (b.mult - 1) * Math.min(1, b.seconds / gap), 0) * (2 / 3)
-
-/** The shop's things for good, cheapest first. */
-const LASTING = Object.keys(PRODUCTS)
-  .filter((sku) => PRODUCTS[sku].grant.pass && sku !== 'auto_bubbles')
-  .sort((a, b) => PRODUCTS[a].wins - PRODUCTS[b].wins)
-
+const rand = mulberry32(Number(process.argv[2]) || 7)
 const p = createProfile('sim', 'Sim')
 let t = 0
-let best = -1
-const seen = []
-const clock = (s) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-const mark = (what) => seen.push(`${clock(t)}  level ${String(p.level).padStart(3)}  ${what}`)
-
-const steps = (seconds, mult) => {
-  for (let left = seconds; left > 0; left -= STEP_INTERVAL) addXp(p, stepXp(p, 0) * mult)
+const now = () => t * 1000
+const at = () => `${String(Math.floor(t / 3600)).padStart(2)}h ${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}m`
+/** Between one thing to look forward to and the next: when, how long it took, and what it was. */
+const gaps = []
+let last = 0
+const log = (what) => {
+  gaps.push([t - last, at(), what])
+  last = t
+  if (!process.env.SHORT) print(what)
+}
+const print = (what) => console.log(`${at()}  ${what.padEnd(40)} lv ${String(levelStatus(p).level).padStart(3)}  ${formatNumber(p.corruption)} corruption  ${formatNumber(p.wins)} wins`)
+const pace = () => 1000 / SWING_MS
+const bestZone = () => {
+  let best = -1
+  ZONES.forEach((z, i) => isZoneOpen(p, i) && (best < 0 || z.mult > ZONES[best].mult) && (best = i))
+  return best
+}
+const train = (seconds, zone = bestZone()) => {
+  addSwings(p, Math.max(1, Math.round(seconds * pace())), now(), zone)
   t += seconds
 }
-/** The highest stage this level is recommended for, or better. */
-const reach = () => STAGES.findLastIndex((s) => p.level >= s.level)
-/** Standing about until a beam goes out, or a wall or a block comes round. */
-const waits = ({ bands = [] }) =>
-  bands.reduce((sum, b) => sum + (b.beams?.length ?? 0) * b.pulse * 0.4 + (b.slides ?? 0) * b.sway * 0.25 + (b.blink ?? 0) * 0.5 * (b.rows?.length ?? 0) || sum, 0)
-/** Up to the top of stage `index`, from the lobby: through all the others. */
-const climb = (index) => {
-  for (let i = 0; i <= index; i += 1) {
-    const s = STAGES[i]
-    steps(((s.y1 - s.y0) / (walkSpeedOf(p) * CLIMB_RATIO) + (s.z0 - s.z1) / walkSpeedOf(p)) * DAWDLE + waits(s), climbXp(i))
+
+/** Fights through the stages as far as it goes and takes the Wins home. */
+function run() {
+  let i = 0
+  for (; i < STAGES.length; i += 1) {
+    const { rec, foes, boss } = STAGES[i]
+    if (p.corruption < rec * PLAYER.brave) break
+    const hits = (rec * (FOE.health * (foes - (boss ? 1 : 0)) + (boss ? FOE.boss : 0))) / hitDamage(p, now()) / PLAYER.cleave
+    const seconds = Math.max(foes / PLAYER.cleave, hits) / pace() / PLAYER.busy
+    t += PLAYER.stage + seconds
+    addSwings(p, Math.max(1, Math.round(seconds * pace())), now())
+    const drop = (kind) => {
+      addSwings(p, LOOT[kind].swings, now())
+      if (LOOT[kind].wins) addWins(p, Math.max(1, Math.round(padWins(p, i, now()) * LOOT[kind].wins)))
+      if (rand() < LOOT[kind].item) dropItem(p, i, rand)
+    }
+    for (let k = 0; k < foes; k += 1) drop(boss && k === 0 ? 'boss' : rand() < GOLDEN_CHANCE ? 'golden' : 'foe')
+    if (rand() < CHEST.chance) drop(rand() < CHEST.rare ? 'rare' : 'chest')
+    if (i + 1 > p.stats.best) {
+      p.stats.best = i + 1
+      log(`clears Stage ${i + 1}`)
+    }
   }
+  if (!i) return false
+  takeWins(p, i - 1, now())
+  t += PLAYER.home
+  return true
 }
 
-while (t < HOURS * 3600) {
-  const top = reach()
-  if (top >= 0) {
-    for (let i = 0; i < CLIMBS; i += 1) {
-      climb(top)
-      applyWin(p, top, 0)
-      t += WIN_BACK
-    }
-    if (top > best) {
-      best = top
-      mark(`beats Stage ${top + 1} (+${formatNumber(STAGES[top].wins)} Wins)`)
-    }
+const eggs = {}
+function shop() {
+  const next = SCYTHES.find((s) => !p.scythes.includes(s.id))
+  if (next && p.wins >= next.price) {
+    buyScythe(p, next.id)
+    t += PLAYER.shop
+    log(`buys ${next.name}`)
+    return shop()
   }
-  const next = BODIES.toSorted((a, b) => a.xp - b.xp).findLast((b) => b.price <= p.wins && b.xp > BODIES.find((o) => o.id === p.body).xp)
-  if (next) {
-    unlockBody(p, next.id)
-    t += TO_SHELF
-    mark(`unlocks ${next.name}`)
+  const spare = 0.6 * (next?.price ?? Infinity)
+  ZONES.forEach((z, i) => {
+    if (z.price && z.price <= Math.min(p.wins, spare * 3) && !p.zones.includes(z.id) && buyZone(p, i).ok) log(`opens the ${z.name}`)
+  })
+  for (const [sku, { grant, price, name }] of Object.entries(PRODUCTS)) {
+    if (p.passes[grant.pass] || price > p.wins || price > spare) continue
+    buyProduct(p, sku, now())
+    log(`buys ${name}`)
   }
-  // Then whatever lasts, cheapest first. (Bubbles are popped by hand here.)
-  for (const sku of LASTING) {
-    if (!buyProduct(p, sku, 0).ok) continue
-    t += TO_SHELF
-    mark(`buys ${PRODUCTS[sku].name}`)
+  const egg = [...EGGS].reverse().find((e) => p.wins >= e.price * 2 && e.price < spare && (eggs[e.id] ?? 0) < 12)
+  if (egg) {
+    if (!eggs[egg.id]) log(`opens a ${egg.name}`)
+    eggs[egg.id] = (eggs[egg.id] ?? 0) + 1
+    hatchEgg(p, egg.id, rand)
+    t += 4
   }
+  if (p.wins > auraPrice(p) * 6 && p.stats.rolls < 60 && auraPrice(p) < spare / 4) rollAura(p, rand)
+  bestTeam(p)
+  bestGear(p)
+}
+
+// The guide first: ten swings, Stage 1, home.
+train(15, -1)
+while (t < PLAYER.hours * 3600 && p.stats.best < STAGES.length) {
   if (canRebirth(p)) {
-    const { rebirths, treadmill } = applyRebirth(p)
-    t += REBIRTH
-    mark(`rebirth ${rebirths}${treadmill ? `, x${treadmill} treadmill` : ''}`)
+    applyRebirth(p, now())
+    log(`rebirth ${p.rebirths} (a swing gives ${formatNumber(swingGain(p, now(), bestZone()))})`)
+    t += 3
   }
-  const pad = TREADMILLS.findLast((_, i) => isTreadmillOpen(p, i))
-  const goal = Math.min(rebirthLevel(p.rebirths), STAGES[reach() + 1]?.level ?? Infinity)
-  t += TO_PAD
-  // At most five minutes at a stretch, then a climb for a change.
-  for (let s = 0; s < 300 && p.level < goal; s += 6) steps(6, pad.mult * BUBBLE_BOOST)
+  // Train a while, up to the next stage if it's near.
+  const until = (corruption) => (corruption - p.corruption) / (swingGain(p, now(), bestZone()) * pace())
+  const goals = [until(STAGES[p.stats.best].rec * PLAYER.brave), until(corruptionAt(rebirthLevel(p.rebirths)))].filter((s) => s > 0 && s < PLAYER.patience)
+  train(Math.max(20, goals.length ? Math.min(...goals) : 60))
+  run()
+  shop()
 }
-
-console.log(seen.join('\n'))
-console.log(`\nAfter ${HOURS} h: level ${p.level}, ${p.rebirths} rebirths, ${p.bodies.length} of ${BODIES.length} bodies, ${formatNumber(p.wins)} Wins (${formatNumber(p.stats.totalWins)} in all).`)
+log('the end')
+const minutes = (s) => (s / 60).toFixed(1)
+console.log(`${p.rebirths} rebirths; the longest waits (minutes): ${gaps.sort((a, b) => b[0] - a[0]).slice(0, 5).map(([s, when, what]) => `${minutes(s)} until "${what}" at ${when.trim()}`).join('; ')}`)

@@ -1,12 +1,12 @@
-import { rebirthLevel, rebirthMultiplier } from '@shared/balance'
-import { formatMultiplier } from '@shared/format'
-import { canRebirth } from '@shared/logic'
+import { corruptionAt, nextPrize, REBIRTH_PRIZE, rebirthLevel, rebirthMultiplier, rebirthWins, ZONES } from '@shared/balance'
+import { formatMultiplier, formatNumber } from '@shared/format'
+import { BOOST_NAMES, canRebirth, levelStatus, rebirthShare, winsOf } from '@shared/logic'
 
 import { sfx } from '../../audio/sfx'
 import { actions } from '../../net/actions'
 import { useGame } from '../../store/game'
-import { ChunkyButton } from '../hud/parts'
-import { brick, COLORS, u } from '../hud/style'
+import { Bar, ChunkyButton } from '../hud/parts'
+import { brick, COLORS, line, PLATE, u } from '../hud/style'
 import Icon from '../Icon'
 import StrokeText from '../StrokeText'
 import Panel from './Panel'
@@ -14,9 +14,9 @@ import Panel from './Panel'
 /** One side of a before-and-after line: a coloured brick with its icon before the words. */
 function Brick({ icon, face, children }) {
   return (
-    <span className="pp-studs relative flex flex-1 items-center justify-center" style={{ height: u(100), gap: u(8), ...brick(face), border: `${u(5)} solid #1b1b1f`, borderRadius: u(6) }}>
-      <Icon name={icon} size={u(64)} />
-      <span style={{ fontSize: u(36) }}>
+    <span className="pp-studs relative flex flex-1 items-center justify-center" style={{ height: `max(${u(96)}, 30px)`, gap: u(6), ...brick(face), border: line(5), borderRadius: u(8) }}>
+      <Icon name={icon} size={u(52)} />
+      <span style={{ fontSize: u(35) }}>
         <StrokeText stroke={u(8)}>{children}</StrokeText>
       </span>
     </span>
@@ -25,11 +25,11 @@ function Brick({ icon, face, children }) {
 
 function Line({ icon, face, before, after }) {
   return (
-    <div className="flex items-center" style={{ gap: u(34) }}>
+    <div className="flex min-w-0 flex-1 items-center" style={{ gap: u(8) }}>
       <Brick icon={icon} face={face}>
         {before}
       </Brick>
-      <Icon name="arrowDown" size={u(56)} style={{ transform: 'rotate(-90deg)' }} />
+      <Icon name="arrowDown" size={u(40)} style={{ transform: 'rotate(-90deg)', flex: 'none' }} />
       <Brick icon={icon} face={face}>
         {after}
       </Brick>
@@ -37,47 +37,65 @@ function Line({ icon, face, before, after }) {
   )
 }
 
-/** Trade your level for more XP from every step, forever. Wins and bodies stay. */
-export function RebirthPanel() {
-  const rebirths = useGame((s) => s.profile.rebirths)
-  const level = useGame((s) => s.profile.level)
-  const ready = useGame((s) => canRebirth(s.profile))
-  const need = rebirthLevel(rebirths)
+/** How far to the next present: one mark for each rebirth on the way. */
+function Prize({ rebirths }) {
+  const goal = nextPrize(rebirths)
+  const wins = useGame((s) => winsOf(s.profile, REBIRTH_PRIZE.grant))
+  const { every, grant } = REBIRTH_PRIZE
   return (
-    <Panel title={`Rebirth ${rebirths + 1}`} icon="rebirth" width={950} tint="128 26 44">
-      <div className="flex flex-col" style={{ gap: u(12) }}>
-        <div className="flex justify-around" style={{ fontSize: u(34) }}>
-          <StrokeText stroke={u(7)}>Before</StrokeText>
-          <StrokeText stroke={u(7)}>After</StrokeText>
-        </div>
-        <Line icon="bolt" face={COLORS.blue} before={`XP Boost: ${formatMultiplier(rebirthMultiplier(rebirths))}`} after={`XP Boost: ${formatMultiplier(rebirthMultiplier(rebirths + 1))}`} />
-        <Line icon="legs" face={COLORS.orange} before={`Level: ${level}`} after="Level: 1" />
-        <span className="text-center" style={{ fontSize: u(32), marginTop: u(6) }}>
-          <StrokeText stroke={u(7)} fill="#d99bff">
-            Rebirth resets your level!
+    <div className="flex items-center" style={{ gap: u(16), padding: `${u(10)} ${u(18)}`, background: PLATE, border: line(4), borderRadius: u(8) }}>
+      <Icon name="gift" size={`max(${u(76)}, 28px)`} style={{ flex: 'none' }} />
+      <span className="flex min-w-0 flex-1 flex-col" style={{ gap: u(8) }}>
+        <span style={{ fontSize: `max(${u(32)}, 11px)`, lineHeight: 1.1 }}>
+          <StrokeText stroke="0.2em" fill="#ffd23a" style={{ whiteSpace: 'normal' }}>
+            Rebirth {goal}: +{formatNumber(wins)} Wins, {BOOST_NAMES[grant.boost]}!
           </StrokeText>
         </span>
-        <div className="relative mx-auto overflow-hidden" style={{ width: '80%', height: u(66), background: '#1f2433', border: `${u(5)} solid #ffffff`, borderRadius: u(4) }}>
-          <div className="absolute inset-0 origin-left" style={{ transform: `scaleX(${Math.min(1, level / need)})`, background: '#34e01a' }} />
-          <div className="absolute inset-0 flex items-center justify-center" style={{ fontSize: u(34) }}>
-            <StrokeText stroke={u(7)}>
-              Level {level}/{need}
+        <span className="flex" style={{ gap: u(8) }}>
+          {Array.from({ length: every }, (_, i) => (
+            <span key={i} className="flex-1" style={{ height: `max(${u(18)}, 7px)`, background: i < rebirths % every ? '#8dff5c' : '#1b1430', border: line(3), borderRadius: u(5) }} />
+          ))}
+        </span>
+      </span>
+    </div>
+  )
+}
+
+/** Trade your level and Corruption for more from every swing and every pad, forever. The rest stays. */
+export function RebirthPanel() {
+  const rebirths = useGame((s) => s.profile.rebirths)
+  const corruption = useGame((s) => s.profile.corruption)
+  const ready = useGame((s) => canRebirth(s.profile))
+  const share = useGame((s) => rebirthShare(s.profile))
+  const { level } = levelStatus({ corruption })
+  const need = rebirthLevel(rebirths)
+  // The next zone rebirths open, and how many it still takes.
+  const zone = ZONES.find((z) => z.rebirths > rebirths)
+  const more = zone && zone.rebirths - rebirths
+  return (
+    <Panel title={`Rebirth ${rebirths + 1}`} icon="rebirth" width={950} face={COLORS.magenta}>
+      <div className="flex flex-col" style={{ gap: u(14) }}>
+        <div className="flex" style={{ gap: u(26) }}>
+          <Line icon="corruption" face={COLORS.purple} before={formatMultiplier(rebirthMultiplier(rebirths))} after={formatMultiplier(rebirthMultiplier(rebirths + 1))} />
+          <Line icon="trophy" face={COLORS.tan} before={formatMultiplier(rebirthWins(rebirths))} after={formatMultiplier(rebirthWins(rebirths + 1))} />
+        </div>
+        <Prize rebirths={rebirths} />
+        {zone && (
+          <span className="text-center" style={{ fontSize: `max(${u(34)}, 12px)`, lineHeight: 1.1 }}>
+            <StrokeText stroke="0.2em" fill={zone.color}>
+              {more === 1 ? 'Opens' : `${more} more open`} the {zone.name}: x{zone.mult}!
             </StrokeText>
-          </div>
-        </div>
-        <div className="flex justify-center" style={{ gap: u(26), marginTop: u(10) }}>
-          <ChunkyButton
-            onClick={ready ? actions.rebirth : sfx.error}
-            title="Rebirth"
-            face={ready ? COLORS.green : COLORS.grey}
-            radius={8}
-            style={{ width: u(296), height: u(84) }}
-          >
-            <span style={{ fontSize: u(40) }}>
-              <StrokeText stroke={u(8)}>Rebirth</StrokeText>
-            </span>
-          </ChunkyButton>
-        </div>
+          </span>
+        )}
+        <Bar share={share} fill={COLORS.green} style={{ height: `max(${u(66)}, 26px)` }} size={34}>
+          Level {level}/{need} • {formatNumber(Math.min(corruption, corruptionAt(need)))}/{formatNumber(corruptionAt(need))}
+        </Bar>
+        <ChunkyButton onClick={ready ? actions.rebirth : sfx.error} title="Rebirth" face={ready ? COLORS.green : COLORS.grey} className="self-center" style={{ width: u(420), height: `max(${u(100)}, 40px)` }}>
+          <span style={{ fontSize: u(50) }}>
+            <StrokeText stroke={u(9)}>Rebirth</StrokeText>
+          </span>
+        </ChunkyButton>
+        <span className="text-center" style={{ fontSize: `max(${u(28)}, 11px)`, lineHeight: 1.2, color: '#e6dcff' }}>Only your Corruption starts again. Wins, scythes, pets, items and auras stay.</span>
       </div>
     </Panel>
   )

@@ -1,10 +1,9 @@
 import { Vector3 } from 'three'
 
-import { CLOCK_SECONDS } from '@shared/hazards'
-import { createMover, placeMover } from '@shared/mover'
+import { createMover } from '@shared/mover'
 import { SPAWN } from '@shared/world'
 
-import { createCreature } from './critter/creatures'
+import { createAvatar } from './avatar/avatars'
 
 /**
  * Per-frame mutable state shared between systems.
@@ -16,88 +15,87 @@ import { createCreature } from './critter/creatures'
  * store.
  */
 export const runtime = {
-  /** The world's clock this frame (worldTime): World.jsx sets it before anything moves. */
-  time: 0,
-
   player: {
-    /** Where your feet touch, on whatever surface you're on. */
+    /** Where your feet are. */
     position: new Vector3(SPAWN.x, SPAWN.y, SPAWN.z),
     /** How you move (shared/mover.js); Player.jsx steps it. */
     mover: createMover(SPAWN.x, SPAWN.y, SPAWN.z),
-    /** Your walking and climbing speed and full Grip, kept by the ticker; `assist` holds you back from the glass. */
-    can: { walk: 11, climb: 7.5, grip: 31, assist: true },
     speed: 0,
-    grounded: true,
-    /** 'idle' | 'walk' | 'run' (on a treadmill) | 'jump' | 'climb'. */
+    /** 'idle' | 'walk' | 'jump' | 'dead' */
     anim: 'idle',
-    /** Input is ignored while a moment plays (a win, an unlock), and behind the loading screen. */
+    /** Input is ignored while a moment plays, and behind the loading screen. */
     frozen: true,
-    /** On the line of a race: standing still until then (performance.now()). */
-    holdUntil: 0,
-    /** The treadmill you're running on, or -1; and the one you just hopped off. */
-    pad: -1,
-    left: -1,
-    /** Your emote (creature.emote) goes on until then (performance.now()); `emoteStill` = only while you stand still. */
+    /** Your emote goes on until then (performance.now()); `emoteStill` = only while you stand still. */
     emoteUntil: 0,
     emoteStill: false,
-    /** The highest you've been since you left the ground. */
-    top: -Infinity,
+    /** When you last swung and whirled (performance.now()). */
+    swungAt: -1e9,
+    whirledAt: -1e9,
   },
 
-  /** Your centipede, as Critters.jsx draws it. */
-  creature: Object.assign(createCreature(), { local: true }),
+  /** You, as you're drawn. */
+  avatar: createAvatar({ local: true }),
 
-  /** Touch input, written by the on-screen joystick. -1..1, +y = forward. */
+  /**
+   * Your fight (fight.js): `open` stages are cleared, `wave` is who waits in the one you're at
+   * (shared/combat.js), or null.
+   */
+  fight: { open: 0, wave: null },
+
+  /** The room's boss while you're in its arena, and the blasts and waves on their way: see fight.js. */
+  boss: {
+    up: false,
+    kind: 'reaper',
+    share: 1,
+    hitAt: -1e9,
+    /** What it's doing: a move of shared/boss.js since `from`, landing after `ms` at (x, z). */
+    act: { name: '', from: 0, ms: 1, x: 0, z: 0 },
+  },
+  blasts: [],
+  /** When each ring that runs out over the arena was let go, or will be (performance.now()). */
+  waves: [],
+
+  /** Friends down in the Rift, [id, how far they're helped up][], and the health of those in the battle, id -> share. */
+  fallen: [],
+  health: new Map(),
+
+  /** Input besides the keys, written by the on-screen joystick and buttons. -1..1, +y = forward. */
   input: {
     joyX: 0,
     joyY: 0,
     jump: false,
+    /** Held: swing after swing. */
+    swing: false,
+    /** The finger on the swing button is turning you: you face where the camera looks. */
+    aim: false,
+    /** It's at the edge of the screen, with no way further: turn on by yourself, -1 left to 1 right. */
+    turn: 0,
   },
 
   camera: {
     yaw: 0,
     pitch: 0.36,
-    distance: 9.5,
+    distance: 11,
     /** Set to jump the camera straight to its target next frame. */
     snap: false,
     /** When the player last turned the camera by hand (performance.now()). */
     touchedAt: 0,
+    /** A shake after a hard hit, dying down (0-1). */
+    shake: 0,
   },
 }
 
-let clockAt = Date.now() - performance.now()
-/** Sets the clock by the server's (ms since 1970), so walls move alike for the whole room. */
-export function setClock(now) {
-  if (Number.isFinite(now)) clockAt = now - performance.now()
-}
-/** Seconds on the clock everything that moves on the walls goes by (shared/hazards.js). */
-export const worldTime = () => ((performance.now() + clockAt) / 1000) % CLOCK_SECONDS
-
-/** Puts you at (x, y, z) on your feet, facing `yaw` (0 = north), body laid out behind. */
-export function placePlayer(x, y, z, { hx = 0, hz = -1, ...lay } = {}) {
-  const { player, creature, camera } = runtime
+/** Puts you at (x, y, z), facing `yaw` (north without one), the camera behind you. */
+export function placePlayer(x, y, z, { yaw = Math.PI, keepView = false } = {}) {
+  const { player, avatar, camera } = runtime
   const m = player.mover
-  placeMover(m, x, y, z)
-  m.hx = hx
-  m.hy = 0
-  m.hz = hz
+  Object.assign(m, { x, y, z, vx: 0, vy: 0, vz: 0, yaw, speed: 0, air: false })
   player.position.set(x, y, z)
   player.speed = 0
-  player.pad = -1
-  player.top = -Infinity
-  creature.chain.lay(x, y, z, hx, hz, lay)
-  camera.snap = !lay.soft
+  avatar.x = x
+  avatar.y = y
+  avatar.z = z
+  avatar.yaw = yaw
+  if (!keepView) camera.yaw = yaw - Math.PI
+  camera.snap = true
 }
-
-/** Somewhere else altogether, looking north. */
-export function goTo({ x, y, z }) {
-  runtime.camera.yaw = 0
-  runtime.camera.pitch = 0.36
-  placePlayer(x, y, z)
-}
-
-/** Back to the lobby, where you first stood. */
-export const goHome = () => goTo(SPAWN)
-
-/** Lying straight out behind a treadmill, its end hanging down onto the floor. */
-export const TREADMILL_LAY = { wind: 0 }

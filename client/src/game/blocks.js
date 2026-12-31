@@ -66,10 +66,29 @@ export class BlockSet {
     return this.add(x, base + sy / 2, z, sx, sy, sz, color, style, rotY)
   }
 
+  /** Appends every box of another set, `s` times as big and moved to (x, z). */
+  mergeAt(other, x, z, s = 1) {
+    for (let i = 0; i < other.data.length; i += FIELDS) {
+      const [a, b, c, w, h, d, ...rest] = other.data.slice(i, i + FIELDS)
+      this.data.push(a * s + x, b * s, c * s + z, w * s, h * s, d * s, ...rest)
+    }
+    return this
+  }
+
   /** Appends every box of another set. */
   merge(other) {
     for (let i = 0; i < other.data.length; i += 1) this.data.push(other.data[i])
     return this
+  }
+
+  /** Two sets, of what's north of `z` and what's south of it (by their middles). */
+  split(z) {
+    const halves = [new BlockSet(), new BlockSet()]
+    for (let i = 0; i < this.data.length; i += FIELDS) {
+      const { data } = halves[this.data[i + 2] < z ? 0 : 1]
+      for (let k = 0; k < FIELDS; k += 1) data.push(this.data[i + k])
+    }
+    return halves
   }
 
   /** The meshes that draw it all: one, and one more if any of its patterns move. */
@@ -196,9 +215,28 @@ export class PropBuilder {
     return this
   }
 
+  /** Geometry with its own colours and styles already (the scythes). Not modified. */
+  addPainted(geometry) {
+    const g = geometry.clone()
+    if (this.transform) g.applyMatrix4(this.transform)
+    this.parts.push(g)
+    return this
+  }
+
   /** Box shorthand, positioned by its centre. */
   box(x, y, z, sx, sy, sz, color, style = STYLE.STUDS, rotation = [0, 0, 0]) {
     return this.add(UNIT_BOX, { position: [x, y, z], scale: [sx, sy, sz], color, style, rotation })
+  }
+
+  /** Two builders, of the parts north of `z` and those south of it (by their middles). */
+  split(z) {
+    const halves = [new PropBuilder(), new PropBuilder()]
+    for (const part of this.parts) {
+      part.computeBoundingBox()
+      halves[part.boundingBox.min.z + part.boundingBox.max.z < z * 2 ? 0 : 1].parts.push(part)
+    }
+    this.parts = []
+    return halves
   }
 
   build() {

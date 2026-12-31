@@ -1,6 +1,6 @@
 /**
- * Number and time formatting, matching the game's HUD: 950, 1.2K, 7.3K, 14K, 2.5M.
- * One decimal below 10 of a unit, whole numbers above, trailing ".0" dropped.
+ * Number and time formatting, matching the game's HUD: 950, 1.24K, 38.6K, 342K, 2.5M.
+ * Three digits at most, zeros at the end dropped.
  */
 
 const UNITS = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc']
@@ -19,7 +19,9 @@ export function formatNumber(value) {
     unit += 1
   }
   // Truncate rather than round so "9.99K" never displays as "10K" before it is.
-  const text = n < 10 ? (Math.floor(n * 10) / 10).toFixed(1).replace(/\.0$/, '') : String(Math.floor(n))
+  // (The hair more is for 4.35, which a computer keeps as 4.3499.)
+  const digits = n < 10 ? 2 : n < 100 ? 1 : 0
+  const text = String(Math.floor(n * 10 ** digits + 1e-6) / 10 ** digits)
   return `${negative ? '-' : ''}${text}${UNITS[unit]}`
 }
 
@@ -45,9 +47,6 @@ export function formatClock(ms) {
   const pad = (v) => String(v).padStart(2, '0')
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
-
-/** A place in a race, up to 20TH. */
-export const nth = (n) => `${n}${['ST', 'ND', 'RD'][n - 1] ?? 'TH'}`
 
 /** Short duration: 5m, 1h 30m, 45s. */
 export function formatDuration(ms) {

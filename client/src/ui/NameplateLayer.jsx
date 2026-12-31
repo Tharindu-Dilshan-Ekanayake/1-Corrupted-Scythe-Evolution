@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
 
-import { NAMEPLATE_POOL_SIZE, registerNameplateElements } from '../game/remote/nameplates'
+import { FOE_TAGS, NAMEPLATE_POOL_SIZE, registerNameplateElements } from '../game/remote/nameplates'
 
-const SLOTS = Array.from({ length: NAMEPLATE_POOL_SIZE }, (_, i) => i)
+const SLOTS = Array.from({ length: NAMEPLATE_POOL_SIZE + FOE_TAGS }, (_, i) => i)
 
 /**
  * A chat bubble: white, rounded, dark text, wrapped to a couple of lines. Boxity's own
@@ -27,7 +27,7 @@ const BUBBLE_STYLE = {
 }
 
 /**
- * DOM side of the other players' name tags; positioned by the 3D frame loop. Chunky
+ * DOM side of the name tags over other players and foes; positioned by the 3D frame loop. Chunky
  * white lettering in the game's font with a thick dark outline and a drop under it,
  * with that player's latest Boxity chat message in a bubble above it. One more bubble
  * floats over your own character for your messages.
@@ -54,7 +54,7 @@ export function NameplateLayer() {
             left: 0,
             top: 0,
             display: 'none',
-            fontSize: 'max(15px, calc(var(--px) * 32))',
+            fontSize: i < NAMEPLATE_POOL_SIZE ? 'max(13px, calc(var(--px) * 27))' : 'max(11px, calc(var(--px) * 21))',
             letterSpacing: '0.02em',
             willChange: 'transform',
           }}

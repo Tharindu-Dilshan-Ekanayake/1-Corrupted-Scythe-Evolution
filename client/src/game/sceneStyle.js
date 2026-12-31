@@ -1,6 +1,6 @@
 /**
- * The scene's whole look in one place: a cyan sky with puffy clouds over a brick yard,
- * bright green lawns, white paths edged in lavender, and stages in loud toy colours.
+ * The scene's whole look in one place: a blue sky over a purple stone plaza, lime lawns, red
+ * brick walls and a white castle gate; behind it the stages, each in its own colours.
  *
  * Colours are sRGB hex, exactly as you would pick them in an image editor.
  *
@@ -11,40 +11,67 @@
 
 /** (skyColor and fogColor in shared/knobs.js start from the same two.) */
 export const SKY = {
-  top: '#19b9f2',
+  top: '#2f9df0',
   /** At eye level. Fog uses the same colour, so far walls melt into the sky. */
-  horizon: '#b8f4f4',
+  horizon: '#b4e4fa',
+}
+/** What the sky turns to further in, from stage `from` on (0 = the first). */
+export const DEEP_SKIES = [
+  { from: 21, top: '#f0a040', horizon: '#ffe6b4' },
+  { from: 18, top: '#5cb4ff', horizon: '#f4f8ff' },
+  { from: 15, top: '#1a0838', horizon: '#5a1f9a' },
+  { from: 12, top: '#5a1020', horizon: '#f08a6a' },
+  { from: 8, top: '#5a8ee0', horizon: '#dcecff' },
+  { from: 5, top: '#38b0e8', horizon: '#c4f4dc' },
+  { from: 2, top: '#3a90e4', horizon: '#c0dcf4' },
+]
+
+/** And over the places for friends, by `zone.away`. */
+export const FAR_SKIES = {
+  rift: { top: '#12062e', horizon: '#4a2a9a' },
+  battle: { top: '#3a8ef0', horizon: '#ffe2b0' },
 }
 
 export const LIGHTS = {
-  hemiSky: '#e8f8ff',
-  hemiGround: '#a9b98f',
+  hemiSky: '#f0f2ff',
+  hemiGround: '#9a90b8',
   hemiIntensity: 2.1,
   sunColor: '#fff4dc',
   sunIntensity: 1.75,
-  /** From the south-west and high up: the walls you climb face south, into the light. */
+  /** From the south-west and high up: what you face looking north is in the light. */
   sunDirection: [-0.42, 0.78, 0.55],
   shadowSoftness: 2,
   shadowIntensity: 0.5,
 }
 
 export const PALETTE = {
-  lawn: '#66e81c',
-  /** Grass lips along the tops of walls. */
-  lip: '#43f020',
-  path: '#f1f1fb',
-  pathEdge: '#a99bf0',
-  aisle: '#8ff0fa',
-  stand: '#ffffff',
-  yard: '#c98a35',
-  trunk: '#8a4d1c',
-  leaf: '#4cf03c',
-  leafDark: '#3bd72f',
-  signBoard: '#2aa9f2',
-  signPost: '#a8783a',
-  win: '#ffee12',
-  winEdge: '#ff9f1c',
-  winDouble: '#d634ff',
-  winDoubleEdge: '#7a26e6',
-  arrow: '#ffe81a',
+  lawn: '#aef022',
+  /** Grass along the tops of walls. */
+  lip: '#46c832',
+  brick: '#c0593a',
+  /** The plaza, and the dark kerbs round everything on it. */
+  plaza: '#9484ea',
+  kerb: '#3b2f9e',
+  kerbDark: '#2a2274',
+  castle: '#e4eafa',
+  castleDark: '#b9c4e4',
+  timber: '#6b3f24',
+  plaster: '#fff6e4',
+  roofRed: '#f2542e',
+  roofBlue: '#2a4aa0',
+  glass: '#5fd4ff',
+  gold: '#ffd21f',
+  dark: '#241f3a',
+  stone: '#a9aec6',
+  wood: '#b9793a',
+  trunk: '#7a4a24',
+  leaf: '#5ed83a',
+  leafDark: '#45bd2c',
+  brickDark: '#9a4228',
+  violet: '#a53cf2',
+  violetDark: '#8a28d8',
+  crystal: '#3fd8ff',
+  pink: '#ff6ae0',
+  lamp: '#ffe45c',
+  arrow: '#36c8ff',
 }

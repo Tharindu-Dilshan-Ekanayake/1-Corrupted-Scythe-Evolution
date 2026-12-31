@@ -4,22 +4,22 @@
  * here and drained by the effect systems inside useFrame. Plain arrays, never state.
  */
 
-const MAX_QUEUED = 12
-const steps = []
+const MAX_QUEUED = 14
+const texts = []
 
 /**
- * XP from a step, or anything else to float up beside you.
+ * A number to float up.
  *
- * @param {{ text: string, bubble?: string, big?: boolean }} step `bubble` the boost it
- *   was made under, `big` for news like +2 LEGS!
+ * @param {{ text: string, kind: 'gain' | 'bigGain' | 'hit' | 'bigHit' | 'hurt', x?: number, y?: number, z?: number }} text
+ *   what you gain rises beside you; a hit where (x, y, z) says
  */
-export function queueStepFx(step) {
-  steps.push(step)
-  if (steps.length > MAX_QUEUED) steps.shift()
+export function queueText(text) {
+  texts.push(text)
+  if (texts.length > MAX_QUEUED) texts.shift()
 }
 
-export function drainStepFx(handle) {
-  while (steps.length) handle(steps.shift())
+export function drainTexts(handle) {
+  while (texts.length) handle(texts.shift())
 }
 
 const MAX_BURSTS = 8

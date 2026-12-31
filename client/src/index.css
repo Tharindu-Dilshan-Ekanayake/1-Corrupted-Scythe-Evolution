@@ -10,8 +10,8 @@
    */
   --px-screen: clamp(0.3px, min(100vw / 1920, 100vh / 1080), 1.4px);
   --px: var(--px-screen);
-  /* The toy bricks' studs, laid over a colour (.pp-studs, .pp-chunky). */
-  --studs: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M13 27V13h14' fill='none' stroke='%23fff' stroke-opacity='.2' stroke-width='4'/%3E%3Cpath d='M13 29h16V13' fill='none' stroke='%23000' stroke-opacity='.1' stroke-width='3'/%3E%3C/svg%3E");
+  /* The toy bricks' round studs, laid over a colour (.pp-studs, .pp-chunky). */
+  --studs: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20.8' cy='21.2' r='11.5' fill='%23000' fill-opacity='.1'/%3E%3Ccircle cx='20' cy='20' r='11' fill='%23fff' fill-opacity='.13'/%3E%3Cpath d='M12.6 25.6A9.3 9.3 0 0 1 25.6 12.6' fill='none' stroke='%23fff' stroke-opacity='.24' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 /*
@@ -43,35 +43,49 @@
   left: calc(var(--px) * 14);
   top: calc(var(--px) * 160);
 }
-.hud-left-climb {
-  top: calc(var(--px) * 66);
+/* Rebirths and Wins: bottom left; with a joystick there, over the menu instead (LeftMenu.jsx). */
+.hud-stats {
+  left: calc(var(--px) * 28);
+  bottom: calc(var(--px) * 24);
 }
 .hud-offers {
-  --offers-top: calc(var(--px) * 296);
-  /* The jump button and the space round it (.touch-jump). */
-  --offers-foot: 92px;
+  --offers-top: calc(var(--px) * 390);
+  /* The buttons under them on a touch screen (.touch-swing and the rest). */
+  --offers-foot: 176px;
   right: calc(var(--px) * 40);
   top: var(--offers-top);
 }
-/* Down to the jump button and no further: what doesn't fit goes to the left of the rest. */
+/* Down to the buttons and no further: what doesn't fit goes to the left of the rest. */
 .hud-offers-touch {
   flex-wrap: wrap-reverse;
   align-content: flex-start;
   max-height: calc(100% - var(--offers-top) - var(--offers-foot));
 }
+.hud-corner {
+  right: calc(var(--px) * 14);
+  top: calc(var(--px) * 10);
+}
+.hud-net {
+  right: calc(var(--px) * 20);
+  top: calc(max(var(--px) * 92, 40px) + var(--px) * 12);
+}
 .hud-top {
   top: calc(var(--px) * 8);
 }
+/* (The scythe's circle hangs 10 below the bar, and must not leave the screen.) */
 .hud-bottom {
   left: 0;
   right: 0;
-  bottom: calc(var(--px) * 6);
+  bottom: calc(var(--px) * 26);
 }
-.hud-boost {
-  left: 0;
-  right: 0;
-  justify-content: center;
-  bottom: calc(var(--px) * 294);
+/* The big words in the middle: over your head, where the fight still shows under them. */
+.hud-banner {
+  top: 30%;
+}
+/* The special, beside the level bar (on a touch screen: .touch-special). */
+.hud-special {
+  left: calc(100% + var(--px) * 26);
+  bottom: calc(var(--px) * 4);
 }
 .daily-grid {
   grid-template-columns: repeat(7, 1fr);
@@ -82,7 +96,7 @@
 .shop-grid {
   grid-template-columns: repeat(2, 1fr);
 }
-.hat-grid {
+.card-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 /* The stick's resting spot and the jump button (TouchControls.jsx). */
@@ -91,21 +105,30 @@
   top: calc(100% - 129px);
   transform-origin: 50% 100%;
 }
-.touch-jump {
+.touch-swing {
   right: 14px;
   bottom: 14px;
 }
-/* The emotes: in the corner, or beside the jump button when that is there; and all of them over it. */
+.touch-jump {
+  right: 112px;
+  bottom: 14px;
+}
+.touch-special {
+  right: 24px;
+  bottom: 112px;
+}
+/* The emotes: in the corner, or over the jump button when that is there; and all of them over it. */
 .hud-emote {
   right: 14px;
   bottom: 16px;
 }
 .hud-emote-touch {
-  right: 96px;
+  right: 116px;
+  bottom: 88px;
 }
 .hud-emotes {
   right: 14px;
-  bottom: max(96px, var(--px) * 212);
+  bottom: max(84px, var(--px) * 170);
 }
 
 @media (orientation: portrait) {
@@ -114,25 +137,35 @@
     --px: clamp(0.3px, min(100vw / 1000, 100vh / 1900), 1.4px);
   }
   /* The strip above belongs to what hangs from the top: a hint and a card under it. */
-  .hud-left,
-  .hud-left-guided {
-    top: calc(var(--px) * 330);
+  .hud-top {
+    top: calc(max(var(--px) * 92, 40px) + var(--px) * 24);
   }
-  /* No cards up the climb: higher, off the stage's title. */
-  .hud-left-climb:not(.hud-left-guided) {
-    top: calc(var(--px) * 200);
+  .hud-banner {
+    top: 46%;
+  }
+  .hud-left {
+    top: calc(var(--px) * 370);
+  }
+  .hud-stats {
+    bottom: calc(var(--px) * 300);
   }
   .hud-offers {
-    --offers-top: calc(var(--px) * 330);
-    --offers-foot: calc(92px + var(--px) * 340);
+    --offers-top: calc(var(--px) * 440);
+    --offers-foot: calc(176px + var(--px) * 250);
     right: calc(var(--px) * 24);
+  }
+  /* No room beside the bar: over its right end. */
+  .hud-special {
+    left: auto;
+    right: 0;
+    bottom: calc(var(--px) * 190);
   }
   .hud-offers-card {
     visibility: hidden;
   }
-  /* In the offers' place, clear of your Wins on the left. */
+  /* In the offers' place, clear of the menu on the left and the cog on the right. */
   .hud-card {
-    margin-left: calc(var(--px) * 460);
+    margin-left: calc(var(--px) * 90);
   }
   .daily-grid {
     grid-template-columns: repeat(4, 1fr);
@@ -143,21 +176,28 @@
   .shop-grid {
     grid-template-columns: 1fr;
   }
-  .hat-grid {
+  .card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   /* Above the level bar, which runs the whole width along the bottom. */
   .touch-joy-rest {
-    top: calc(100% - 129px - var(--px) * 340);
+    top: calc(100% - 129px - var(--px) * 250);
   }
+  .touch-swing,
   .touch-jump {
-    bottom: calc(14px + var(--px) * 340);
+    bottom: calc(14px + var(--px) * 250);
+  }
+  .touch-special {
+    bottom: calc(112px + var(--px) * 250);
   }
   .hud-emote {
     bottom: calc(16px + var(--px) * 340);
   }
+  .hud-emote-touch {
+    bottom: calc(88px + var(--px) * 250);
+  }
   .hud-emotes {
-    bottom: calc(96px + var(--px) * 340);
+    bottom: calc(100px + var(--px) * 340);
   }
 }
 
@@ -166,11 +206,11 @@
     --px: clamp(0.3px, min(100vw / 1920, 100vh / 975), 1.4px);
   }
   .hud-left {
-    top: calc(var(--px) * 70);
+    top: calc(var(--px) * 90);
   }
-  /* Under the cog, whatever hangs on the first offer's corner included. */
+  /* Under the corner, whatever stands on the first offer included. */
   .hud-offers {
-    --offers-top: calc(38px + var(--px) * 20);
+    --offers-top: calc(40px + var(--px) * 60);
     top: var(--offers-top);
   }
   /* Midway between the menu and the level bar, and smaller until a finger is on it. */
@@ -179,7 +219,7 @@
     transform: scale(0.68);
   }
 }
-/* A phone's browser bars leave this little: the Starter Pack is in the shop as well. */
+/* A phone's browser bars leave this little. */
 @media (max-height: 270px) {
   .touch-joy-rest {
     transform: scale(0.5);
@@ -188,11 +228,6 @@
 @media (orientation: portrait) and (max-height: 560px) {
   .touch-joy-rest {
     transform: scale(0.68);
-  }
-}
-@media (orientation: landscape) and (max-height: 270px) {
-  .hud-offers-touch .hud-starter {
-    display: none;
   }
 }
 
@@ -204,7 +239,7 @@ body,
   overflow: hidden;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
-  background: #a6d6fb;
+  background: #2a1444;
 }
 
 /* The R3F canvas fills its container; the HUD is absolutely positioned over it. */
@@ -214,15 +249,23 @@ canvas {
 }
 
 .pp-font {
-  font-family: 'Fredoka One', 'Arial Rounded MT Bold', system-ui, sans-serif;
+  font-family: 'Montserrat', 'Arial Black', system-ui, sans-serif;
+  font-weight: 800;
   letter-spacing: 0.01em;
+}
+
+/* The lists in the panels. */
+.pp-font * {
+  scrollbar-width: thin;
+  scrollbar-color: #7d6bb0 transparent;
 }
 
 /* Outlined text, see StrokeText.jsx. */
 .pp-text {
   position: relative;
   display: inline-block;
-  font-family: 'Fredoka One', 'Arial Rounded MT Bold', system-ui, sans-serif;
+  font-family: 'Montserrat', 'Arial Black', system-ui, sans-serif;
+  font-weight: 800;
   white-space: nowrap;
 }
 .pp-text-stroke {
@@ -241,7 +284,8 @@ canvas {
 
 /* Single-element outline for small labels where a gradient isn't needed. */
 .pp-stroke {
-  font-family: 'Fredoka One', 'Arial Rounded MT Bold', system-ui, sans-serif;
+  font-family: 'Montserrat', 'Arial Black', system-ui, sans-serif;
+  font-weight: 800;
   color: #fff;
   -webkit-text-stroke: 0.18em #000;
   paint-order: stroke fill;
@@ -368,35 +412,6 @@ canvas {
   animation: pp-banner 3.6s ease-out forwards;
 }
 
-/* SLIPPED!: slams in, shakes, fades. */
-@keyframes pp-notice {
-  0% {
-    transform: scale(2.2);
-    opacity: 0;
-  }
-  9% {
-    transform: scale(0.94) rotate(-2deg);
-    opacity: 1;
-  }
-  14% {
-    transform: scale(1.03) rotate(1.5deg);
-  }
-  20% {
-    transform: none;
-  }
-  78% {
-    transform: none;
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(-12%) scale(0.96);
-    opacity: 0;
-  }
-}
-.pp-notice {
-  animation: pp-notice 2.4s ease-out forwards;
-}
-
 @keyframes pp-pop-in {
   0% {
     transform: scale(0);
@@ -414,7 +429,7 @@ canvas {
   animation: pp-pop-in 0.35s ease-out both;
 }
 
-/* Back in the lobby with a win: in with a bounce, and gone after its moment. */
+/* The big words in the middle: in with a bounce, and gone after its moment. */
 @keyframes pp-result {
   0% {
     transform: scale(0.3);
@@ -437,7 +452,7 @@ canvas {
   }
 }
 .pp-result-in {
-  animation: pp-result 2.6s ease-out forwards;
+  animation: pp-result 2.4s ease-out forwards;
 }
 
 @keyframes pp-breathe {
@@ -521,24 +536,15 @@ canvas {
   animation: pp-bump 0.35s ease-out;
 }
 
-/* The centipede on the loading screen (LoadingCentipede.jsx). */
-.pp-crawl-ball {
-  animation: pp-crawl-ball 0.32s ease-in-out infinite alternate;
+/* The egg about to hatch. */
+.pp-egg {
+  animation: pp-egg 0.16s ease-in-out 6 alternate;
 }
-.pp-crawl-leg {
-  transform-origin: 50% 10%;
-  animation: pp-crawl-leg 0.32s ease-in-out infinite alternate;
-}
-@keyframes pp-crawl-ball {
-  to {
-    transform: translateY(-0.45em);
-  }
-}
-@keyframes pp-crawl-leg {
+@keyframes pp-egg {
   from {
-    transform: rotate(-32deg);
+    transform: rotate(-9deg);
   }
   to {
-    transform: rotate(32deg);
+    transform: rotate(9deg);
   }
 }

@@ -6,14 +6,21 @@ import { createProfile, createSession, guideDone } from '@shared/logic'
 
 /**
  * Everything the UI renders from. Written by the network layer (profile, events) and
- * the 10 Hz game ticker (where you are, your Grip) - never from a frame loop.
+ * the 10 Hz game ticker (where you are, your fight) - never from a frame loop.
  *
- * Components must select narrowly (`useGame((s) => s.profile.wins)`), so a step's XP
+ * Components must select narrowly (`useGame((s) => s.profile.wins)`), so a swing
  * re-renders the level bar and nothing else.
  */
 
 /** Players in one room (server/src/rooms/GameRoom.js MAX_CLIENTS). */
-export const MAX_PLAYERS = 10
+export const MAX_PLAYERS = 12
+
+let ids = 0
+/** A number of its own for everything that's shown once: its key, and so its animation, is new each time. */
+const next = () => (ids += 1)
+
+/** Lines of loot on screen at once. */
+const MAX_LOOT = 3
 
 export const useGame = create((set) => ({
   /** Authoritative copy of the player's save, as last sent by the server. */
@@ -42,43 +49,48 @@ export const useGame = create((set) => ({
   /** What a Boxity event may change (shared/knobs.js), as it is now. */
   knobs: knobValues(),
 
-  /**
-   * Where you are: section of the climb (-1 lobby), body stand, treadmill run on / stood at.
-   */
-  zone: { section: -1, stand: -1, pad: -1, padNear: -1 },
-  /** Which treadmills you may use. */
-  openPads: [true],
-  /** Grip left, or -1 while there's nothing to show. */
-  grip: -1,
+  /** Where you are: at which scythe, egg or training pen, in which stage (-1 = none), at the friends' portal, or `away`: 'arena', 'rift' or 'battle' ('' = in none). */
+  /** Where the server last put you, { x, z }: what's there has to be there at once (world/Stages.jsx). */
+  landed: null,
+  zone: { stand: -1, egg: -1, pen: -1, stage: -1, friends: false, away: '' },
+  /** Stages cleared, foes left in the one you're at (-1: nobody to fight), and its boss. */
+  fight: { open: 0, left: -1, boss: null },
+  health: { hp: 100, max: 100 },
+  /** You're down: { stage, until (Date.now()), revive, skip }. */
+  down: null,
+  /** The room's boss: { up, kind, hp, max, at }, `at` when it comes or goes (Date.now()). */
+  boss: null,
+  /** Its last move (shared/boss.js): { act, at, id }, `at` when it lands, or for 'dizzy' when that's over (Date.now()). */
+  bossAct: null,
+  /** Who is with friends now: how many in the Rift and how deep, how many in the battle. */
+  friends: { rift: 0, depth: 0, battle: 0 },
+  /** The Rift you're in: { depth, kind, boss, at }, `at` when they come (Date.now()), 0 once they're there. */
+  rift: null,
+  /** The battle you're in: { phase, at, you, list: [{ id, score, share, down }] }. */
+  battle: null,
+  /** Knocked out in it, up again in a moment: { by }. */
+  ko: null,
 
   /** Which modal panel is open: 'rebirth' | 'daily' | 'gifts' | 'store' | ... */
   panel: null,
-  /** What your legs trained while you were gone: { ms, xp, from, to }. */
+  /** What your scythe drank while you were gone: { ms, gain, from, to }. */
   away: null,
 
-  /** The Wins just brought home: { stage, wins, total, id }. */
-  win: null,
-  /** A body just unlocked, shown off full screen: { id }. */
-  unlocked: null,
-  /** The rebirth just made: { rebirths, multiplier, treadmill }. */
-  reborn: null,
-  /** The last level-up: { from, to, id }. */
+  /** The opening film is running (game/film.js). */
+  film: false,
+  /** An egg just opened: { egg, pet, isNew, count }. */
+  hatched: null,
+  /** An aura just rolled: { id, isNew }. */
+  rolled: null,
+  /** The big words in the middle: { kind: 'clear' | 'scythe' | 'rebirth' | 'won' | 'boss' | 'victory' | 'defeat', ... }. */
+  banner: null,
+  /** The last level-up: { to, id }. */
   levelUp: null,
-  /** SLIPPED! and the like: { title, text, id }. */
-  notice: null,
-  /** The treadmill bubble to pop: { id, kind }, and how many got away. */
-  bubble: null,
-  missed: 0,
-  /** A popped bubble's boost: { kind, until }. */
-  boost: null,
-  /**
-   * The room's race, as the server last told it (shared/race.js), or null: with `mine`, your
-   * own line in it; `running`, whether you're still at it; `since` and `until`, on this clock.
-   */
-  race: null,
-  /** Who's ahead of you, plus one. */
-  racePlace: 1,
-  /** A short celebration banner: { text, id }. */
+  /** What was just picked up, newest first: [{ id, from, wins, gain, item }]. */
+  loot: [],
+  /** A quest just finished. */
+  questDone: null,
+  /** A short line at the top: { text, id }. */
   toast: null,
 
   // --- Actions -----------------------------------------------------------------
@@ -88,8 +100,16 @@ export const useGame = create((set) => ({
   setNet: (patch) => set((s) => ({ net: { ...s.net, ...patch } })),
   setKnobs: (knobs) => set({ knobs }),
   setZone: (zone) => set({ zone }),
-  setOpenPads: (openPads) => set({ openPads }),
-  setGrip: (grip) => set({ grip }),
+  setLanded: (landed) => set({ landed }),
+  setFight: (fight) => set({ fight }),
+  setHealth: (health) => set({ health }),
+  setDown: (down) => set({ down }),
+  setBoss: (boss) => set({ boss }),
+  setBossAct: (bossAct) => set({ bossAct }),
+  setFriends: (friends) => set({ friends }),
+  setRift: (rift) => set({ rift }),
+  setBattle: (battle) => set({ battle }),
+  setKo: (ko) => set({ ko }),
   setPlayable: () => set({ playable: true }),
   setArrived: (arrived) => set({ arrived }),
   setLeaderboards: (leaderboards) => set({ leaderboards }),
@@ -99,19 +119,18 @@ export const useGame = create((set) => ({
   togglePanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
 
   setAway: (away) => set({ away, panel: 'away' }),
-  setWin: (win) => set({ win }),
-  setUnlocked: (unlocked) => set({ unlocked }),
-  setReborn: (reborn) => set({ reborn }),
-  showLevelUp: (from, to) => set({ levelUp: { from, to, id: Date.now() } }),
+  setFilm: (film) => set({ film }),
+  setHatched: (hatched) => set({ hatched: hatched && { ...hatched, id: next() } }),
+  setRolled: (rolled) => set({ rolled: rolled && { ...rolled, key: next() } }),
+  showBanner: (banner) => set({ banner: { ...banner, key: next() } }),
+  clearBanner: () => set({ banner: null }),
+  showLevelUp: (to) => set({ levelUp: { to, id: next() } }),
   clearLevelUp: () => set({ levelUp: null }),
-  showNotice: (notice) => set({ notice: { ...notice, id: Date.now() } }),
-  clearNotice: () => set({ notice: null }),
-  setBubble: (bubble) => set({ bubble }),
-  setMissed: (missed) => set({ missed, bubble: null }),
-  setBoost: (boost) => set({ boost, bubble: null }),
-  setRace: (race) => set({ race }),
-  setRacePlace: (racePlace) => set({ racePlace }),
-  showToast: (text) => set({ toast: { text, id: Date.now() } }),
+  addLoot: (line) => set((s) => ({ loot: [{ ...line, id: next() }, ...s.loot].slice(0, MAX_LOOT) })),
+  dropLoot: (id) => set((s) => ({ loot: s.loot.filter((l) => l.id !== id) })),
+  showQuestDone: (quest) => set({ questDone: { ...quest, id: next() } }),
+  clearQuestDone: () => set({ questDone: null }),
+  showToast: (text) => set({ toast: { text, id: next() } }),
   clearToast: () => set({ toast: null }),
 }))
 
@@ -124,3 +143,5 @@ export const getGame = () => useGame.getState()
  */
 export const guideStep = (s) => (s.profileLoaded && TUTORIAL[s.profile.tutorialStep]) || null
 export const guideOver = (s) => guideDone(s.profile)
+/** Something has the whole screen. */
+export const busyScreen = (s) => s.film || s.hatched !== null || s.rolled !== null || s.down !== null

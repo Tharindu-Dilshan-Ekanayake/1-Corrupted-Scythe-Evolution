@@ -35,7 +35,7 @@ export function SettingsPanel() {
   useEffect(() => onMutedChange(setMutedState), [])
 
   return (
-    <Panel title="Settings" icon="settings" width={860}>
+    <Panel title="Settings" icon="settings" width={860} face={COLORS.slate}>
       <SectionTitle>Graphics</SectionTitle>
       <div className="grid grid-cols-3" style={{ gap: u(14) }}>
         {GRAPHICS.map((g) => {

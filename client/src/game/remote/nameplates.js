@@ -3,6 +3,8 @@ import { Vector3 } from 'three'
 import { emoteById } from '@shared/emotes'
 
 import { bubbleFor, localBubble } from '../../bloxity/chat'
+import { isGiant, topOf } from '../actors/people'
+import { TALL } from '../avatar/avatars'
 import { runtime } from '../runtime'
 
 /**
@@ -15,11 +17,12 @@ import { runtime } from '../runtime'
  * a lone bubble over your character (`placeLocalBubble`), placed by the follow camera.
  */
 
-export const NAMEPLATE_POOL_SIZE = 9
+export const NAMEPLATE_POOL_SIZE = 11
+/** As many more for the foes in front of you (Actors.jsx). */
+export const FOE_TAGS = 9
 
-/** Your bubble floats this far above your feet, or your neck once that is known (the head is about 2.2 tall). */
-const LOCAL_BUBBLE_HEIGHT = 2.7
-const OVER_NECK = 1.7
+/** Your bubble floats this far above your feet. */
+const LOCAL_BUBBLE_HEIGHT = TALL + 0.5
 
 const pool = []
 /** Your own bubble: { el, text, shown }. */
@@ -99,7 +102,23 @@ export function placeNameplate(i, text, x, y, alpha = 1, uid = '', line = null) 
 }
 
 export function hideNameplatesFrom(start) {
-  for (let i = start; i < pool.length; i += 1) placeNameplate(i, '', null)
+  for (let i = start; i < NAMEPLATE_POOL_SIZE; i += 1) placeNameplate(i, '', null)
+}
+
+/** The names over the `foes` still standing (none hides them all). */
+export function placeFoeTags(foes, camera, width, height) {
+  let tag = NAMEPLATE_POOL_SIZE
+  if (foes) {
+    for (const f of foes) {
+      if (f.hp <= 0 || tag >= pool.length || isGiant(f)) continue
+      _at.set(f.x, topOf(f) + (f.boss ? 0.95 : 0.65), f.z)
+      const near = Math.hypot(camera.position.x - f.x, camera.position.z - f.z) < 45
+      if (!near || _at.project(camera).z > 1) continue
+      placeNameplate(tag, f.name, (_at.x * 0.5 + 0.5) * width, (-_at.y * 0.5 + 0.5) * height)
+      tag += 1
+    }
+  }
+  for (; tag < pool.length; tag += 1) placeNameplate(tag, '', null)
 }
 
 function hideLocal() {
@@ -114,15 +133,13 @@ function hideLocal() {
  */
 export function placeLocalBubble(camera, width, height) {
   if (!local.el) return
-  const text = localBubble() || emoteById(runtime.creature.emote)?.line
+  const text = localBubble() || emoteById(runtime.avatar.emote)?.line
   if (!text) {
     hideLocal()
     return
   }
   const p = runtime.player.position
-  const { head } = runtime.creature
-  if (head.visible) _at.setFromMatrixPosition(head.matrix).y += OVER_NECK + runtime.creature.hatTall
-  else _at.set(p.x, p.y + LOCAL_BUBBLE_HEIGHT, p.z)
+  _at.set(p.x, p.y + LOCAL_BUBBLE_HEIGHT, p.z)
   _at.project(camera)
   if (_at.z > 1 || Math.abs(_at.x) > 1.2 || Math.abs(_at.y) > 1.2) {
     hideLocal()

@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, SRGBColorSpace } from 'three'
 
@@ -6,18 +6,17 @@ import { BOARD, LEADERBOARDS } from '@shared/world'
 
 import { useGame } from '../../store/game'
 import { getQuality } from '../../store/quality'
-import { runtime } from '../runtime'
 import { boardRows } from './boards'
 import { BOARD_LOOKS } from './lobby'
 
-const FONT = '"Fredoka One", "Arial Rounded MT Bold", sans-serif'
+const FONT = 'Montserrat, "Arial Black", sans-serif'
 /** Boards across and down the texture: a quarter of it each, one to spare. */
 const GRID = 2
-/** Out of sight from this far up the climb. */
+/** Out of sight from this far into the stages. */
 const HIDDEN_FROM_Z = -90
 
 const outlined = (ctx, text, x, y, size, fill) => {
-  ctx.font = `${size}px ${FONT}`
+  ctx.font = `800 ${size}px ${FONT}`
   ctx.lineWidth = size * 0.2
   ctx.strokeText(text, x, y)
   ctx.fillStyle = fill
@@ -71,7 +70,7 @@ function drawBoards(canvas, leaderboards, profile) {
 }
 
 /**
- * The words on the three leaderboards in the yard (their frames are part of the lobby's
+ * The words on the three leaderboards in the lobby (their frames are part of the lobby's
  * blocks): one mesh on one canvas texture, redrawn when the boards update, once a minute.
  */
 export function Leaderboards() {
@@ -81,6 +80,7 @@ export function Leaderboards() {
   const wins = useGame((s) => s.profile.stats.totalWins)
   const playable = useGame((s) => s.playable)
   const ref = useRef(null)
+  const camera = useThree((s) => s.camera)
 
   const { canvas, texture, geometry, material } = useMemo(() => {
     const face = document.createElement('canvas')
@@ -97,8 +97,8 @@ export function Leaderboards() {
     LEADERBOARDS.forEach((b, i) => {
       const left = b.x - (b.face * BOARD.w) / 2
       const right = b.x + (b.face * BOARD.w) / 2
-      const z = b.z + b.face * 0.62
-      const y0 = 1.95
+      const z = b.z + b.face * 0.52
+      const y0 = BOARD.y
       const y1 = y0 + BOARD.h
       const u0 = (i % GRID) / GRID
       const v1 = 1 - Math.floor(i / GRID) / GRID
@@ -128,7 +128,7 @@ export function Leaderboards() {
     // Not needed to start playing: drawn once the game is on screen.
     if (!playable) return undefined
     let cancelled = false
-    document.fonts?.load(`32px ${FONT}`).finally(() => {
+    document.fonts?.load(`800 32px ${FONT}`).finally(() => {
       if (cancelled) return
       drawBoards(canvas, leaderboards, useGame.getState().profile)
       texture.needsUpdate = true
@@ -139,7 +139,7 @@ export function Leaderboards() {
   }, [canvas, texture, playable, leaderboards, name, rebirths, wins])
 
   useFrame(() => {
-    if (ref.current) ref.current.visible = playable && runtime.player.position.z > HIDDEN_FROM_Z
+    if (ref.current) ref.current.visible = playable && camera.position.z > HIDDEN_FROM_Z
   })
 
   return <mesh ref={ref} geometry={geometry} material={material} />

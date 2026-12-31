@@ -17,25 +17,38 @@ export function send(type, payload) {
 }
 
 export const actions = {
-  /** Got on treadmill `index`; hopped off it. */
-  run: (index) => send('run', { index }),
-  hop: () => send('hop'),
-  /** Pops the treadmill bubble `id`. */
-  pop: (id) => send('pop', { id }),
-  /** Unlocks (with Wins, at its stand) or puts on body `id`. */
-  unlock: (id) => send('unlock', { id }),
-  equip: (id) => send('equip', { id }),
-  /** Puts on hat `id`; '' takes it off. */
-  wear: (id) => send('wear', { id }),
+  swing: () => send('swing'),
+  special: () => send('special'),
+  /** Down: up again for Wins, on through the wall for more, or home. */
+  revive: () => send('revive'),
+  skip: () => send('skip'),
+  giveUp: () => send('giveUp'),
+  home: () => send('home'),
+  /** Takes a scythe you own in your hand. */
+  use: (id) => send('use', { id }),
+  /** Opens egg `id`, standing at it. */
+  hatch: (id) => send('hatch', { id }),
+  /** Buys the training zone you're standing in. */
+  zone: (index) => send('zone', { index }),
+  /** Takes pet `id` along or leaves it; without one, the three strongest. */
+  pet: (id) => send('pet', { id }),
+  /** Puts item `id` on or off; without one, the best. */
+  gear: (id) => send('gear', { id }),
+  rollAura: () => send('rollAura'),
+  /** Shows aura `id`; '' for none. */
+  aura: (id) => send('aura', { id }),
   /** Buys `sku` (balance.js PRODUCTS) with Wins. */
   buy: (sku) => send('buy', { sku }),
   rebirth: () => send('rebirth'),
+  /** To the room's boss, from wherever you are. */
+  boss: () => send('boss'),
+  /** Into the Rift, side by side with whoever is there; and into the fight against each other. */
+  rift: () => send('rift'),
+  battle: () => send('battle'),
   claimDaily: () => send('claimDaily'),
   claimPlaytime: (index) => send('claimPlaytime', { index }),
   /** Collects today's quest `index`, or the bonus after the last. */
   claimQuest: (index) => send('claimQuest', { index }),
-  /** Calls a race, or joins the one somebody called. */
-  race: () => send('race'),
   /** A rewarded ad Bloxity says was watched; the server verifies the token. */
   adReward: (placement, rewardToken) => send('adReward', { placement, rewardToken }),
 }
