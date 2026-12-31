@@ -1,6 +1,6 @@
 import { setAdBreakMuted, setMasterVolume, setMusicVolume } from '../audio/sfx'
 import { stopEmote } from '../game/emotes'
-import { goHome, runtime } from '../game/runtime'
+import { actions } from '../net/actions'
 import { getGame, useGame } from '../store/game'
 import { QUALITY_LEVELS, useQuality } from '../store/quality'
 import { handleChatMessage } from './chat'
@@ -138,8 +138,7 @@ function installSettings(sdk) {
 function onPlayerEvent(event, data) {
   switch (event) {
     case 'respawn_request':
-      // Not while a win plays: it takes you home by itself.
-      if (!runtime.player.frozen) goHome()
+      actions.home()
       return
     case 'play_emote':
       playBoxityEmote(data)
@@ -229,8 +228,8 @@ function boardScores(profile) {
 
 /**
  * Online, the game server submits leaderboard scores. Offline (no server, see
- * net/localServer.js) nobody would, so the browser does: after profile changes (each
- * win, rebirth...), throttled, and only scores higher than the last sent ("best" mode
+ * net/localServer.js) nobody would, so the browser does: after profile changes (a
+ * stage, a rebirth...), throttled, and only scores higher than the last sent ("best" mode
  * boards keep the best anyway). Signed-in players only: a guest has no board entry.
  */
 function installOfflineLeaderboards(sdk) {

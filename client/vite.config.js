@@ -46,9 +46,37 @@ function bloxityDevEnv() {
   }
 }
 
+/** three, React and the like: code that isn't ours and asks the network for nothing. */
+const LIBRARIES = /node_modules[\\/](three|react|react-dom|scheduler|zustand|@react-three[\\/]fiber|its-fine|react-use-measure|suspend-react|use-sync-external-store)[\\/]/
+
+/**
+ * Runs the libraries as soon as they're here. The game's own code has to wait for the Boxity
+ * SDK (index.html), which takes a second longer to arrive on 4G: a weak phone gets three and
+ * React out of the way meanwhile.
+ */
+function librariesFirst() {
+  return {
+    name: 'libraries-first',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle }) {
+        const chunk = Object.values(bundle ?? {}).find((c) => c.type === 'chunk' && c.name === 'libraries')
+        if (!chunk) throw new Error('the libraries chunk is gone: see vite.config.js')
+        return [{ tag: 'script', attrs: { type: 'module', async: true, crossorigin: true, src: `/${chunk.fileName}` }, injectTo: 'head-prepend' }]
+      },
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [bloxityDevEnv(), react(), tailwindcss()],
+  plugins: [bloxityDevEnv(), react(), tailwindcss(), librariesFirst()],
+  build: {
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'libraries', test: LIBRARIES }] } },
+    },
+  },
   resolve: {
     alias: {
       // Game rules and world layout, shared with the server.

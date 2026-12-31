@@ -30,7 +30,7 @@ const pieces = Array.from({ length: POOL }, () => ({
 const PALETTES = {
   confetti: ['#ff3b5c', '#ffd21f', '#4ef05a', '#2fc6ff', '#b15cff', '#ffffff'].map((c) => new Color(c)),
   gold: ['#ffe45c', '#ffc21f', '#ff9a12', '#ffffff'].map((c) => new Color(c)),
-  power: ['#ffd84a', '#ffa21c', '#ffffff'].map((c) => new Color(c)),
+  power: ['#b15cff', '#ff4fe0', '#ffffff'].map((c) => new Color(c)),
 }
 
 /**

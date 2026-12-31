@@ -8,17 +8,18 @@ import { useBloxity } from '../bloxity/BloxityContext'
 import { useBloxityStore } from '../bloxity/store'
 import { RENDER_SCALES, useQuality } from '../store/quality'
 import ErrorBoundary from '../ui/ErrorBoundary'
-import Critters from './critter/Critters'
-import Showcase from './critter/Showcase'
+import Actors from './actors/Actors'
 import FollowCamera from './FollowCamera'
 import GainFX from './fx/GainFX'
 import Particles from './fx/Particles'
+import Slashes from './fx/Slashes'
 import Lighting from './Lighting'
 import PerfProbe from './PerfProbe'
 import Player from './Player'
 import RemotePlayers from './remote/RemotePlayers'
 import { Haze } from './Haze'
 import { SKY } from './sceneStyle'
+import Scythes from './scythes/Scythes'
 import ShaderWarmup from './ShaderWarmup'
 import Sky from './Sky'
 import { disposeGlyphs } from './text/glyphs'
@@ -33,9 +34,10 @@ const DevPerf = import.meta.env.DEV
   : null
 const showDevPerf = import.meta.env.DEV && new URLSearchParams(window.location.search).has('perf')
 
-// The climb is its own chunk, fetched once the lobby is on screen so it never delays
-// time-to-playable; it builds only the few stages round you (Climb.jsx).
-const Climb = lazy(() => import('./world/Climb'))
+// The stages and the arena are a chunk of their own, fetched once the lobby is on screen so it
+// never delays time-to-playable; they're built one by one as you get near (Stages.jsx).
+const Stages = lazy(() => import('./world/Stages'))
+const Pets = lazy(() => import('./pets/Pets'))
 
 /**
  * Fires `onFirstFrame` after the renderer has actually drawn once.
@@ -66,7 +68,7 @@ function ViewDistance({ far }) {
 
 /**
  * The camera's vertical field of view for a screen `aspect` wide: 60 degrees on a
- * landscape screen; wider on one held upright, so your whole body and the wall ahead still
+ * landscape screen; wider on one held upright, so you and what's either side of you still
  * fit across a phone in portrait instead of being cropped to a narrow slit.
  */
 const fovForAspect = (aspect) => (aspect >= 1 ? 60 : Math.min(84, 60 / Math.sqrt(Math.max(0.3, aspect))))
@@ -223,20 +225,28 @@ export function GameScene({ onReady }) {
         {warmedUp && firstFrame && (
           <ErrorBoundary fallback={null}>
             <Suspense fallback={null}>
-              <Climb />
+              <Stages />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        {warmedUp && firstFrame && (
+          <ErrorBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <Pets />
             </Suspense>
           </ErrorBoundary>
         )}
         <Leaderboards />
         <TutorialArrows />
         <Particles />
-        {/* Frame order: everyone moves, their bodies are laid out, the camera follows. */}
+        {/* Frame order: everyone moves, their scythes with them, the camera follows. */}
         <RemotePlayers />
         <Player />
-        <Critters />
+        <Scythes />
+        <Slashes />
+        <Actors />
         <FollowCamera />
         <GainFX />
-        <Showcase />
         <ShaderWarmup onDone={handleWarmedUp} />
         {warmedUp && <FirstFrameSignal onFirstFrame={handleFirstFrame} />}
         <PerfProbe />
@@ -250,7 +260,7 @@ export function GameScene({ onReady }) {
       </Canvas>
 
       {(contextLost || rebuilding) && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-sky-400/80 text-2xl text-white">
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-violet-950/80 text-2xl text-white">
           <span className="pp-stroke">Reloading graphics…</span>
         </div>
       )}

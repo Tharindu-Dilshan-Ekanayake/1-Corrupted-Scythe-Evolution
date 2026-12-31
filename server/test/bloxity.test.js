@@ -42,7 +42,7 @@ test('Boxity URLs come from the environment, production only as the fallback', (
   assert.equal(local.matchmakerUrl, 'https://play.bloxity.io')
   assert.equal(local.portalUrl, 'https://bloxity.io')
   assert.equal(local.staticUrl, 'https://static.bloxity.io')
-  assert.equal(local.gameSlug, '1-centipede-legs')
+  assert.equal(local.gameSlug, '1-corrupted-scythe-evolution')
   assert.equal(local.hosted, false)
   assert.equal(hosted.apiUrl, 'https://api.stage.example', 'trailing slash trimmed')
   assert.equal(hosted.gameSlug, 'tire')
@@ -97,17 +97,17 @@ test('Boxity down: the player still gets in, as an unverified guest', async () =
 
 test('an ad pays only when Boxity says the token is valid', async () => {
   const yes = fakeFetch(() => ({ body: { valid: true } }))
-  assert.equal(await verifyAdReward('r1', 'xp-boost', { fetchImpl: yes, settings: hosted }), true)
+  assert.equal(await verifyAdReward('r1', 'corruption-boost', { fetchImpl: yes, settings: hosted }), true)
   assert.equal(yes.calls[0].url, 'https://api.stage.example/v1/ads/reward/verify')
   assert.deepEqual(yes.calls[0].body, { gameSlug: 'tire', rewardToken: 'r1' })
-  assert.equal(await verifyAdReward('r1', 'xp-boost', { fetchImpl: fakeFetch(() => ({ body: { valid: 'true' } })), settings: hosted }), false)
+  assert.equal(await verifyAdReward('r1', 'corruption-boost', { fetchImpl: fakeFetch(() => ({ body: { valid: 'true' } })), settings: hosted }), false)
   const other = (placement) => ({ fetchImpl: fakeFetch(() => ({ body: { valid: true, placement } })), settings: hosted })
-  assert.equal(await verifyAdReward('r1', 'xp-boost', other('xp-boost')), true)
-  assert.equal(await verifyAdReward('r1', 'xp-boost', other('wins-boost')), false, 'watched for something else')
+  assert.equal(await verifyAdReward('r1', 'corruption-boost', other('corruption-boost')), true)
+  assert.equal(await verifyAdReward('r1', 'corruption-boost', other('wins-boost')), false, 'watched for something else')
   const down = fakeFetch(() => {
     throw new Error('timeout')
   })
-  assert.equal(await verifyAdReward('r1', 'xp-boost', { fetchImpl: down, settings: hosted }), false)
+  assert.equal(await verifyAdReward('r1', 'corruption-boost', { fetchImpl: down, settings: hosted }), false)
 })
 
 // --- Leaderboards ----------------------------------------------------------------
@@ -194,8 +194,8 @@ test('the room reporter posts this pod\'s rooms to Boxity, and only when configu
   const saved = { ...process.env }
   const calls = []
   const query = async () => [
-    { roomId: 'abc', name: 'game', clients: 3, maxClients: 10, locked: false, private: false, metadata: { players: 3 } },
-    { roomId: 'XYZ12', name: 'game', clients: 1, maxClients: 10, locked: false, private: true, metadata: {} },
+    { roomId: 'abc', name: 'game', clients: 3, maxClients: 12, locked: false, private: false, metadata: { players: 3 } },
+    { roomId: 'XYZ12', name: 'game', clients: 1, maxClients: 12, locked: false, private: true, metadata: {} },
   ]
   globalThis.fetch = async (url, init) => {
     calls.push({ url, init })
@@ -217,7 +217,7 @@ test('the room reporter posts this pod\'s rooms to Boxity, and only when configu
     const body = JSON.parse(calls[0].init.body)
     assert.equal(body.podName, 'pod-1')
     assert.equal(body.players, 4)
-    assert.deepEqual(body.rooms[0], { colyseusRoomId: 'abc', name: 'game', clients: 3, maxClients: 10, locked: false, private: false, started: false, metadata: { players: 3 } })
+    assert.deepEqual(body.rooms[0], { colyseusRoomId: 'abc', name: 'game', clients: 3, maxClients: 12, locked: false, private: false, started: false, metadata: { players: 3 } })
     assert.equal(body.rooms[1].private, true)
   } finally {
     globalThis.fetch = realFetch

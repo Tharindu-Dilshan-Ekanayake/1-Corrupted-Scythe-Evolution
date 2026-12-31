@@ -1,44 +1,46 @@
 /**
- * Background music, made live with WebAudio like the sound effects: a bouncy toy-box
- * loop - a stomping kick drum and handclaps, ticking hats, a bass that jumps octaves, punchy
- * brass stabs and a sing-along hook over C - Am - F - G - kept quiet under the game.
+ * Background music, made live with WebAudio like the sound effects: a driving,
+ * slightly spooky loop - a stomping kick drum and handclaps, ticking hats, a bass that jumps
+ * octaves, punchy stabs and a hook in A minor over Am - F - Dm - E - kept quiet under the game.
  *
  * Notes are scheduled a little ahead on the audio clock by a timer (the usual
  * look-ahead scheduler), never from the render loop.
  */
 
-const BPM = 112
+const BPM = 126
 const EIGHTH = 60 / BPM / 2
 const LOOKAHEAD_S = 0.35
 const TICK_MS = 100
 
 /** One chord per bar, as MIDI notes: bass root, then the stabs' three voices. */
 const BARS = [
-  { root: 36, chord: [60, 64, 67] }, // C
   { root: 33, chord: [60, 64, 69] }, // Am
   { root: 41, chord: [60, 65, 69] }, // F
-  { root: 43, chord: [59, 62, 67] }, // G
+  { root: 38, chord: [62, 65, 69] }, // Dm
+  { root: 40, chord: [59, 64, 68] }, // E
 ]
 /** Where in each bar (eighths) the brass stabs hit: on the one, then pushed off the beat. */
 const STABS = [0, 3, 6]
 /** The hook, a 4-bar chant: [eighth within the 32, MIDI note, eighths long]. */
 const HOOK = [
-  [0, 72, 2],
+  [0, 69, 2],
   [2, 72, 1],
-  [3, 74, 1],
-  [4, 76, 3],
-  [8, 76, 2],
-  [10, 74, 1],
+  [3, 76, 2],
+  [5, 74, 1],
+  [6, 72, 2],
+  [8, 77, 2],
+  [10, 76, 1],
   [11, 72, 1],
   [12, 69, 3],
-  [16, 69, 2],
-  [18, 72, 1],
-  [19, 74, 1],
-  [20, 77, 3],
-  [24, 76, 2],
-  [26, 74, 2],
-  [28, 71, 2],
-  [30, 74, 2],
+  [16, 74, 2],
+  [18, 77, 1],
+  [19, 81, 2],
+  [21, 79, 1],
+  [22, 77, 2],
+  [24, 76, 3],
+  [27, 80, 1],
+  [28, 83, 2],
+  [30, 80, 2],
 ]
 
 const freq = (midi) => 440 * 2 ** ((midi - 69) / 12)

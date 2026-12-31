@@ -1,118 +1,111 @@
-import {
-  BODIES,
-  BUBBLE_EVERY,
-  BUBBLE_LIFE,
-  BUBBLES,
-  climbXp,
-  LOBBY_STEP_RATE,
-  STEP_INTERVAL,
-  TREADMILLS,
-} from './balance.js'
+import { CHEST, EGGS, FIRST_SWINGS, HEAL, LOOT, REACH, REVIVE, SCYTHES, SPECIAL, STAGES, SWING_MS, DAMAGE_SPREAD, ZONES } from './balance.js'
+import { blowOf, createChest, createWave, foesLeft, girth, isFoe, stepWave } from './combat.js'
 import { knob } from './knobs.js'
 import {
-  addXp,
+  addSwings,
+  addWins,
   advanceTutorial,
   applyAdReward,
-  applyGrant,
   applyRebirth,
-  applyWin,
+  bestGear,
+  bestTeam,
   buyProduct,
+  buyScythe,
+  buyZone,
+  canRebirth,
   claimAway,
   claimDaily,
   claimPlaytime,
   claimQuest,
   countQuest,
   createSession,
-  equipBody,
-  gripOf,
-  isTreadmillOpen,
-  legsOf,
+  dropItem,
+  hatchEgg,
+  hitDamage,
+  isZoneOpen,
+  luckOf,
+  maxHealth,
+  padWins,
   refreshQuests,
-  stepXp,
-  unlockBody,
-  wearHat,
+  reviveCost,
+  rollAura,
+  takeWins,
+  toggleItem,
+  togglePet,
+  useScythe,
+  wearAura,
 } from './logic.js'
-import { inLobby, sectionAt, SECTIONS, standAt, treadmillAt, winPadAt } from './world.js'
+import { beforeZone, eggAt, inArena, LOBBY, northOf, padAt, portalAt, RING, SPAWN, stageAt, standAt, zoneAt } from './world.js'
 
-/** Slower than this (m/s) doesn't count as walking. */
-const MOVING_SPEED = 1.5
-/** Positions arrive ten times a second, not every tick: still walking for this long after one. */
-const MOVING_GRACE = 0.35
-/** How far off a treadmill or a body stand still counts as at it (network lag). */
-const PAD_SLACK = 1.5
+/** How far off an egg still counts as at it, and a foe as in reach (network lag). */
+const SLACK = 1.5
+/** Swings may come this much early (ms): the network bunches them up. */
+const EARLY = 60
 /** Quests under way are sent this often at most (ms); a finished one at once. */
 const QUEST_NEWS_MS = 2000
 
 /**
- * One player's authoritative session: validates intents, pays XP and Wins, and reports
- * what happened through `emit`.
+ * One player's authoritative session: validates intents, pays Corruption and Wins, runs the
+ * wave you're fighting, and reports what happened through `emit`.
  *
  * Transport-agnostic on purpose. The Colyseus room wraps one of these per client; the
- * offline mode wraps one for the local player. Either way the same rules run.
+ * offline mode wraps one for the local player. Either way the same rules run. What a whole
+ * room shares (its boss, duels) is in arena.js, which the host hands over as `arena`.
  *
  * Events emitted (type, payload):
  * - 'profile' { profile, session }  full state, after anything structural
- * - 'step'    { gain, xp, level, from, bubble }  one XP payout; `from` is the level before it
- * - 'win'     { stage, wins, total }  a WIN pad paid; you're back in the lobby
- * - 'bubble'  { id, kind }  a bubble to pop
- * - 'popped'  { id, kind, auto }  'missed' { id, total }  what became of it
- * - 'levels'  { from, to }  levels gained all at once
- * - 'unlocked' { id }  a new body
- * - 'rebirth' { rebirths, multiplier, treadmill }
- * - 'reward'  { label }  a daily, gift or ad reward, or something bought, landed
- * - 'refused' { reason, need? }  'wins': `need` more of them; 'double': the x2 pad, without
- *             x2 Wins; 'race': there's one on already, or was just now
- * - 'away'    { ms, xp, from, to }  what your legs trained while you were gone
- * - 'raced'   { place, of, time, inTime, wins, total }  at the top of a race; you're back in the lobby
- * - 'race'    how the room's race is coming on (race.js)
- * - 'quests'  { quests, finished? }  how today's are coming on; `finished`: the kind just done
+ * - 'swung'   { gain, corruption, level, from, special, hits: [id, damage, hp][] }
+ * - 'wave'    { open, wave }  how far you may walk, and who waits in the stage you've come to (null: nobody)
+ * - 'loot'    { from, gain, wins, item?, x, z }  what somebody dropped
+ * - 'cleared' { stage, open, chest? }  the wall behind the wave is gone
+ * - 'hurt'    { hp, max }  'healed' { hp, max }
+ * - 'died'    { stage, ms, revive, skip }  down; what getting up and going on costs
+ * - 'revived' { hp, max }
+ * - 'place'   { x, y, z, yaw, why }  the game moved you ('home', 'boss', 'duel'...)
+ * - 'won'     { stage, wins, triple }
+ * - 'bought' { id }, 'hatched' {...}, 'aura' { id, isNew }, 'rebirth' {...}, 'reward' { label }
+ * - 'refused' { reason: 'wins', need }
+ * - 'away'    { ms, gain, from, to }
+ * - 'quests'  { quests, finished? }
  */
 export class PlayerSession {
   /**
    * @param {object} profile normalized profile (see logic.normalizeProfile)
    * @param {{ now: number, emit: (type: string, payload?: object) => void,
    *           getPosition: () => {x: number, y: number, z: number},
-   *           place?: (at: {x: number, y: number, z: number}) => void,
-   *           rand?: () => number }} options `place` is told where the game has moved you to
+   *           onPlace?: (at: {x: number, y: number, z: number}) => void, rand?: () => number }} options
    */
-  constructor(profile, { now, emit, getPosition, place = () => {}, rand = Math.random }) {
+  constructor(profile, { now, emit, getPosition, onPlace = () => {}, rand = Math.random }) {
     this.profile = profile
     this.session = createSession(now)
     this.emit = emit
     this.getPosition = getPosition
-    this.place = place
+    this.onPlace = onPlace
     this.rand = rand
     this.dirty = false
+    /** Set by the room: its boss and its duels. */
+    this.arena = null
 
-    const p = getPosition()
-    this.last = { x: p.x, y: p.y, z: p.z }
-    /** Seconds since the last real movement, and towards the next step's XP. */
-    this.still = Infinity
-    this.stepTime = 0
-    /** The treadmill you're running on, or -1. */
-    this.pad = -1
-    /** The bubble floating by, `{ id, kind, until }`, and when the next one comes. */
-    this.bubble = null
-    this.nextBubble = 0
-    this.bubbleId = 0
-    this.missed = 0
-    /** XP multiplier from a popped bubble, and when it wears off. */
-    this.bubbleMult = 1
-    this.bubbleUntil = 0
-    /** A WIN pad pays once a climb: set on paying, cleared back in the lobby. */
-    this.paid = false
-    /** Told why a pad doesn't pay: once each time you step on one. */
-    this.told = false
-    /** Full Grip when you left the lobby: an event that ends mid-climb doesn't pull you off the wall. */
-    this.setOffWith = 0
-    /** In a race: { can, at, over }, until you're back in the lobby after it. */
-    this.racing = null
+    /** Stages cleared since you left home, and the wave in the one you're at. */
+    this.open = 0
+    this.wave = null
+    this.health = maxHealth(profile)
+    this.hurtAt = -Infinity
+    this.healNewsAt = 0
+    /** Down: { stage, until }. */
+    this.down = null
+    this.swungAt = -Infinity
+    this.specialAt = -Infinity
+    /** Swings and whirls so far: everybody else sees them as counters that go up. */
+    this.swings = 0
+    this.whirls = 0
+    this.stand = -1
     this.questNews = false
     this.questNewsAt = 0
     refreshQuests(profile, now)
   }
 
-  /** Back after a while: what your legs did meanwhile. Call once, when they can hear it. */
+  /** Back after a while: what your scythe drank meanwhile. Call once, when they can hear it. */
   welcome(now) {
     const away = claimAway(this.profile, now)
     if (!away) return
@@ -123,6 +116,22 @@ export class PlayerSession {
   sendProfile() {
     this.dirty = false
     this.emit('profile', { profile: this.profile, session: this.session })
+  }
+
+  sendWave() {
+    this.emit('wave', { open: this.open, wave: this.wave })
+  }
+
+  /** Everything a client that lost the connection for a moment has to know again. */
+  resume() {
+    this.sendProfile()
+    this.sendWave()
+    this.emit('healed', { hp: Math.ceil(this.health), max: maxHealth(this.profile) })
+  }
+
+  /** The furthest north you may be. */
+  get north() {
+    return northOf(this.open)
   }
 
   /** True if that was what the guide was waiting for. */
@@ -142,64 +151,106 @@ export class PlayerSession {
   }
 
   handlers = {
-    /** Got on treadmill `index`. */
-    run({ index }, now) {
-      const i = Number(index)
-      if (!TREADMILLS[i] || !isTreadmillOpen(this.profile, i)) return
+    swing(_payload, now) {
+      if (this.down || now - this.swungAt < SWING_MS - EARLY) return
+      this.swungAt = now
+      this.swings += 1
+      this.strike(now, false)
+    },
+
+    /** The whirl: everybody round you, and a gulp of Corruption. */
+    special(_payload, now) {
+      if (this.down || now - this.specialAt < SPECIAL.ms - EARLY) return
+      this.specialAt = now
+      this.whirls += 1
+      this.strike(now, true)
+    },
+
+    /** Down, and up again on the spot. */
+    revive(_payload, now) {
+      if (!this.down || !this.pay(reviveCost(this.down.stage, 'revive'))) return
+      this.getUp(now)
+    },
+
+    /** Down, and through the wall. */
+    skip(_payload, now) {
+      if (!this.down || !this.pay(reviveCost(this.down.stage, 'skip'))) return
+      this.getUp(now)
+      if (this.wave) this.clear(now, false)
+    },
+
+    giveUp(_payload, now) {
+      if (this.down) this.goHome('home', now)
+    },
+
+    /** Home by yourself: whatever you cleared is lost. */
+    home(_payload, now) {
+      if (!this.down) this.goHome('home', now)
+    },
+
+    /** Takes scythe `id`, owned, in your hand. */
+    use({ id }) {
+      if (useScythe(this.profile, id).ok) this.dirty = true
+    },
+
+    /** Opens the egg you're standing at. */
+    hatch({ id }, now) {
       const p = this.getPosition()
-      if (treadmillAt(p.x, p.z, PAD_SLACK) !== i || this.pad === i) return
-      this.pad = i
-      this.stepTime = STEP_INTERVAL * 0.5
-      this.nextBubble = now + this.bubbleGap()
+      const egg = eggAt(p.x, p.z, SLACK)
+      if (egg < 0 || EGGS[egg].id !== id) return
+      const { ok, ...result } = hatchEgg(this.profile, id, this.rand)
+      if (!ok) return this.refuse(result)
+      this.dirty = true
+      this.emit('hatched', result)
+      this.quest('hatch', 1, now)
     },
 
-    /** Hopped off. */
-    hop() {
-      if (this.pad < 0) return
-      this.leavePad()
-      this.tutorial('hop')
-    },
-
-    /** Popped bubble `id`. */
-    pop({ id }, now) {
-      if (this.bubble && this.bubble.id === Number(id)) this.pop(now, false)
-    },
-
-    unlock({ id }) {
+    /** Buys the training zone you're standing in. */
+    zone({ index }) {
       const p = this.getPosition()
-      const stand = standAt(p.x, p.z, PAD_SLACK + 1)
-      if (stand < 0 || BODIES[stand].id !== id) return
-      const result = unlockBody(this.profile, id)
-      if (result.ok) this.unlocked(id)
-      else this.refuse(result)
+      if (zoneAt(p.x, p.z, SLACK) !== Number(index)) return
+      const result = buyZone(this.profile, Number(index))
+      if (!result.ok) return this.refuse(result)
+      this.dirty = true
+      this.emit('reward', { label: `${result.name} unlocked` })
+    },
+
+    /** Takes pet `id` along or leaves it; the three strongest without one. */
+    pet({ id }) {
+      if ((id ? togglePet(this.profile, id) : bestTeam(this.profile)).ok) this.dirty = true
+    },
+
+    /** Puts item `id` on or off; the best ones without one. */
+    gear({ id }) {
+      if ((id ? toggleItem(this.profile, id) : bestGear(this.profile)).ok) this.dirty = true
+    },
+
+    rollAura() {
+      const { ok, ...result } = rollAura(this.profile, this.rand)
+      if (!ok) return this.refuse(result)
+      this.dirty = true
+      this.emit('aura', result)
+    },
+
+    aura({ id }) {
+      if (wearAura(this.profile, id).ok) this.dirty = true
     },
 
     /** Buys product `sku`, with Wins. */
     buy({ sku }, now) {
-      const before = this.profile.level
       const result = buyProduct(this.profile, sku, now)
       if (!result.ok) return this.refuse(result)
       this.dirty = true
-      if (result.body) this.unlocked(result.body)
-      else this.emit('reward', { label: result.hat ? `${result.name} on your head` : result.name })
-      if (result.levels) this.emit('levels', { from: before, to: this.profile.level })
+      this.emit('reward', { label: result.name })
     },
 
-    equip({ id }) {
-      if (equipBody(this.profile, id).ok) this.dirty = true
+    rebirth(_payload, now) {
+      this.rebirth(now)
     },
 
-    /** Hat `id` on, or '' for none. */
-    wear({ id }) {
-      if (wearHat(this.profile, id).ok) this.dirty = true
-    },
-
-    rebirth() {
-      const result = applyRebirth(this.profile)
-      if (!result.ok) return
-      this.setOffWith = 0
-      this.dirty = true
-      this.emit('rebirth', result)
+    /** Through the portal to the room's boss, from wherever you are. */
+    boss(_payload, now) {
+      if (!this.down) this.arena?.join(this, now)
     },
 
     claimDaily(_payload, now) {
@@ -217,31 +268,151 @@ export class PlayerSession {
     },
   }
 
-  // --- Races (race.js) ---------------------------------------------------------------
-
-  /** To the start of a race at `at`, to run and climb as `can` says for as long as it lasts. */
-  startRace(can, at) {
-    if (this.pad >= 0) this.leavePad()
-    this.racing = { can, at, over: false }
-    this.place(at)
+  /** Takes `price` Wins, or says how many are missing. */
+  pay(price) {
+    if (this.profile.wins < price) {
+      this.refuse({ need: price - this.profile.wins })
+      return false
+    }
+    this.profile.wins -= price
+    this.dirty = true
+    return true
   }
 
-  /** Over for you, one way or another. */
-  endRace() {
-    if (this.racing) this.racing.over = true
+  // --- Fighting ----------------------------------------------------------------------
+
+  /** One swing: Corruption for you, and what it hits. */
+  strike(now, special) {
+    const { profile } = this
+    const p = this.getPosition()
+    const zone = zoneAt(p.x, p.z)
+    const open = isZoneOpen(profile, zone)
+    const hits = []
+    if (this.wave && !inArena(p.x)) {
+      const reach = (special ? SPECIAL.reach : REACH) + SLACK
+      const base = hitDamage(profile, now) * (special ? SPECIAL.damage : 1)
+      for (const f of this.wave.foes) {
+        if (f.hp <= 0 || Math.hypot(f.x - p.x, f.z - p.z) > reach + girth(f)) continue
+        const damage = isFoe(f) ? Math.round(base * (1 + this.rand() * DAMAGE_SPREAD)) : 1
+        f.hp = Math.max(0, f.hp - damage)
+        hits.push([f.id, damage, f.hp])
+      }
+    }
+    const { gain, from, level } = addSwings(profile, special ? SPECIAL.gain : 1, now, open ? zone : -1)
+    profile.stats.swings += 1
+    this.emit('swung', { gain, corruption: profile.corruption, level, from, special, hits })
+    this.arena?.struck(this, special, now)
+    this.quest('swing', 1, now)
+    if (profile.stats.swings >= FIRST_SWINGS) this.tutorial('swung')
+    if (open) this.tutorial('trained')
+    for (const [id, , hp] of hits) if (hp <= 0) this.felled(this.wave.foes[id], now)
+    if (profile.passes.autoRebirth && canRebirth(profile) && !this.wave) this.rebirth(now)
   }
 
-  /** At the top: worth `climbs` of your best stage. */
-  raced({ climbs, ...result }, now) {
-    this.endRace()
-    const { wins } = applyGrant(this.profile, { climbs }, now)
-    this.sendProfile()
-    this.emit('raced', { ...result, wins, total: this.profile.wins })
+  /** `foe` is down: what it drops, and the way on once it was the last. */
+  felled(foe, now) {
+    const { wave } = this
+    if (!wave) return
+    const kind = foe.kind === 'chest' ? (foe.golden ? 'rare' : 'chest') : foe.boss ? 'boss' : foe.golden ? 'golden' : 'foe'
+    this.loot(kind, wave.stage, foe, now)
+    if (foe.kind === 'chest') return
+    this.profile.stats.kills += 1
+    this.quest('kill', 1, now)
+    if (foe.boss) {
+      this.profile.stats.bosses += 1
+      this.quest('boss', 1, now)
+    }
+    if (this.open === wave.stage && !foesLeft(wave)) this.clear(now, true)
+  }
+
+  loot(kind, stage, { x, z }, now) {
+    const { profile } = this
+    const { swings, wins: share, item: chance } = LOOT[kind]
+    const { gain, from, level } = addSwings(profile, swings, now)
+    const wins = share ? Math.max(1, Math.round(padWins(profile, stage, now) * share)) : 0
+    if (wins) addWins(profile, wins)
+    const item = this.rand() < chance * luckOf(profile) ? dropItem(profile, stage, this.rand) : undefined
+    this.emit('loot', { from: kind, gain, corruption: profile.corruption, wins, total: profile.wins, item, x, z, level, was: from })
+    if (!item) return
+    this.dirty = true
+    this.quest('item', 1, now)
+  }
+
+  /** The wave is beaten: the wall opens, and there may be a chest. */
+  clear(now, fought) {
+    const { profile, wave } = this
+    const { stage } = wave
+    for (const f of wave.foes) f.hp = 0
+    this.open = stage + 1
+    profile.stats.clears += 1
+    if (this.open > profile.stats.best) {
+      profile.stats.best = this.open
+      this.dirty = true
+    }
+    let chest
+    if (fought && this.rand() < CHEST.chance * luckOf(profile)) {
+      chest = createChest(wave, this.rand() < CHEST.rare)
+      wave.foes.push(chest)
+    }
+    this.emit('cleared', { stage, open: this.open, chest })
+    this.quest('clear', 1, now)
+    this.tutorial('cleared')
+  }
+
+  /** `amount` off your health, from anything. */
+  hurt(amount, now) {
+    if (this.down) return
+    this.health = Math.max(0, this.health - amount)
+    this.hurtAt = now
+    this.emit('hurt', { hp: Math.ceil(this.health), max: maxHealth(this.profile) })
+    if (this.health > 0) return
+    if (this.arena?.fell(this, now)) return
+    const stage = this.wave?.stage ?? 0
+    this.down = { stage, until: now + REVIVE.ms }
+    this.emit('died', { stage, ms: REVIVE.ms, revive: reviveCost(stage, 'revive'), skip: reviveCost(stage, 'skip') })
+  }
+
+  getUp(now) {
+    this.down = null
+    this.health = maxHealth(this.profile)
+    // A moment to get your breath back.
+    for (const f of this.wave?.foes ?? []) {
+      f.wind = 0
+      f.rest = 2
+    }
+    this.hurtAt = now
+    this.emit('revived', { hp: this.health, max: this.health })
+  }
+
+  /** Puts you somewhere else, every wave behind you forgotten. */
+  place(x, z, yaw, why) {
+    this.open = 0
+    this.wave = null
+    this.stand = -1
+    this.down = null
+    this.health = maxHealth(this.profile)
+    this.onPlace({ x, y: 0, z })
+    this.sendWave()
+    this.emit('place', { x, y: 0, z, yaw, why, hp: this.health, max: this.health })
+  }
+
+  goHome(why) {
+    this.arena?.left(this)
+    this.place(SPAWN.x + (this.rand() - 0.5) * 5, SPAWN.z + (this.rand() - 0.5) * 2, Math.PI, why)
+  }
+
+  rebirth(now) {
+    const result = applyRebirth(this.profile)
+    if (!result.ok) return
+    this.dirty = true
+    this.emit('rebirth', result)
+    this.tutorial('rebirth')
+    if (this.open || this.wave) this.goHome('rebirth', now)
   }
 
   // --- Granted by the host, never by a client message --------------------------------
 
-  /** A rewarded ad the host has verified with Bloxity. */
+  /** A rewarded ad the host has verified with Boxity. */
   grantAdReward(placement, now) {
     const result = applyAdReward(this.profile, this.session, placement, now)
     this.reward(result)
@@ -249,20 +420,13 @@ export class PlayerSession {
     return result
   }
 
-  /** A new body, however it was bought. */
-  unlocked(id) {
-    this.dirty = true
-    this.emit('unlocked', { id })
-    this.tutorial('unlock')
-  }
-
   /** Something a quest might be about. */
-  quest(kind, amount, now, stage) {
+  quest(kind, amount, now) {
     const { quests } = this.profile
     if (!quests.list.some((q) => q.kind === kind && q.done < q.goal)) return
-    const finished = countQuest(this.profile, kind, amount, stage)
+    const finished = countQuest(this.profile, kind, amount)
     this.questNews = true
-    if (finished) this.sendQuests(now, finished.kind)
+    if (finished) this.sendQuests(now, finished)
   }
 
   sendQuests(now, finished) {
@@ -280,21 +444,9 @@ export class PlayerSession {
     if (!result?.ok) return
     this.dirty = true
     this.emit('reward', { label: result.label })
-    if (result.levels) this.emit('levels', { from: this.profile.level - result.levels, to: this.profile.level })
   }
 
   // --- Simulation ------------------------------------------------------------------
-
-  bubbleGap() {
-    const [least, most] = BUBBLE_EVERY
-    return ((least + (most - least) * this.rand()) * 1000) / knob('bubbleRush')
-  }
-
-  leavePad() {
-    this.pad = -1
-    this.stepTime = 0
-    this.bubble = null
-  }
 
   /** Runs `dt` seconds. */
   tick(dt, now) {
@@ -302,113 +454,85 @@ export class PlayerSession {
     const p = this.getPosition()
     profile.stats.playtime += dt
 
-    const moved = Math.hypot(p.x - this.last.x, p.y - this.last.y, p.z - this.last.z)
-    const rise = p.y - this.last.y
-    this.last.x = p.x
-    this.last.y = p.y
-    this.last.z = p.z
-    // Upwards or along counts, falling doesn't; nor does being moved by the game.
-    this.still = moved > MOVING_SPEED * dt && moved < 6 ? 0 : this.still + dt
-    if (rise > 0 && moved < 6 && !inLobby(p.z)) this.quest('climb', rise, now)
-    if (this.pad >= 0) this.quest('train', dt / 60, now)
+    if (this.down) {
+      if (now >= this.down.until) this.goHome('home', now)
+    } else if (!inArena(p.x)) {
+      const stage = stageAt(p.z)
+      if (stage >= 0) this.tickStage(stage, p, dt, now)
+      else this.tickLobby(p, dt, now)
+    }
+    this.heal(dt, now)
+
     if (refreshQuests(profile, now)) this.dirty = true
     if (this.questNews && now - this.questNewsAt > QUEST_NEWS_MS) this.sendQuests(now)
-
-    this.tickClimb(p, now)
-    this.tickSteps(p, dt, now)
-    if (this.pad >= 0) this.tickBubbles(now)
     if (this.dirty) this.sendProfile()
   }
 
-  /** Follows the climb: tutorial moments and the WIN pads. */
-  tickClimb(p, now) {
-    if (inLobby(p.z)) {
-      this.paid = false
-      this.setOffWith = gripOf(this.profile)
-      if (this.racing?.over) this.racing = null
+  tickStage(stage, p, dt, now) {
+    if (stage === this.open && stage < STAGES.length && this.wave?.stage !== stage) {
+      this.wave = createWave(stage, this.rand, knob('goldenRush'))
+      this.sendWave()
+    }
+    if (this.wave) {
+      stepWave(this.wave, dt, p.x, p.z, (foe) => this.hurt(blowOf(foe, STAGES[this.wave.stage].rec, this.profile.corruption), now))
+      if (this.down) return
+    }
+    // On a pad: the Wins are yours, and home you go.
+    const pad = padAt(p.x, p.z)
+    if (!pad || pad.stage >= this.open) return
+    const { ok, ...result } = takeWins(this.profile, pad.stage, pad.triple, now)
+    if (!ok) return
+    this.dirty = true
+    this.goHome('won', now)
+    this.emit('won', result)
+    this.tutorial('won')
+  }
+
+  tickLobby(p, dt, now) {
+    // Walking onto a scythe buys it, or takes it in your hand.
+    const stand = standAt(p.x, p.z)
+    if (stand !== this.stand) {
+      this.stand = stand
+      if (stand >= 0) this.stepOn(SCYTHES[stand + 1].id)
+    }
+    const zone = zoneAt(p.x, p.z)
+    if (isZoneOpen(this.profile, zone) && now - this.swungAt < 1500) this.quest('train', dt / 60, now)
+    const portal = portalAt(p.x, p.z)
+    if (portal) this.through(portal.id, now)
+  }
+
+  /** Where each of the lobby's portals takes you. */
+  through(id, now) {
+    if (id === 'boss') this.arena?.join(this, now)
+    else if (id === 'stages') this.place(0, LOBBY.minZ - 3, Math.PI, 'portal')
+    else if (id === 'duel') this.place(RING.x - RING.r - 4, RING.z, Math.PI / 2, 'portal')
+    else {
+      // The zone that pays the most of those open to you.
+      const best = ZONES.reduce((a, zone, i) => (isZoneOpen(this.profile, i) && zone.mult > ZONES[a].mult ? i : a), 0)
+      const { x, z } = beforeZone(best, 3)
+      this.place(x, z, Math.PI / 2, 'portal')
+    }
+  }
+
+  stepOn(id) {
+    const { profile } = this
+    if (profile.scythes.includes(id)) {
+      if (useScythe(profile, id).ok) this.dirty = true
       return
     }
-    // It's for its own Wins: nothing you pass on the way counts.
-    if (this.racing) return
-    const s = sectionAt(p.z)
-    if (Math.abs(p.y - SECTIONS[s].y0) < 0.3) {
-      if (s > this.profile.stats.bestStage) this.profile.stats.bestStage = s
-      if (s >= 1) this.tutorial('top')
-    }
-    const pad = this.paid ? null : winPadAt(p.x, p.y, p.z)
-    const closed = Boolean(pad?.double && !this.profile.passes.winsX2)
-    if (closed && !this.told) this.emit('refused', { reason: 'double' })
-    this.told = closed
-    if (!pad || closed) return
-    this.paid = true
-    const result = applyWin(this.profile, pad.stage, now, { guided: this.tutorial('win') })
+    const result = buyScythe(profile, id)
+    if (!result.ok) return this.refuse(result)
     this.dirty = true
-    this.emit('win', result)
-    this.quest('win', 1, now)
-    this.quest('stage', 1, now, pad.stage + 1)
+    this.emit('bought', { id })
+    this.tutorial('scythe')
   }
 
-  tickSteps(p, dt, now) {
-    let mult = 1
-    let rate = 1
-    if (this.pad >= 0) {
-      if (treadmillAt(p.x, p.z, PAD_SLACK) !== this.pad) {
-        this.leavePad()
-        return
-      }
-      mult = TREADMILLS[this.pad].mult
-      if (now < this.bubbleUntil) mult *= this.bubbleMult
-    } else {
-      if (this.still > MOVING_GRACE) return
-      if (inLobby(p.z)) rate = LOBBY_STEP_RATE
-      else mult = climbXp(sectionAt(p.z))
-    }
-    this.stepTime += dt * rate
-    while (this.stepTime >= STEP_INTERVAL) {
-      this.stepTime -= STEP_INTERVAL
-      this.step(mult, now)
-    }
-  }
-
-  step(mult, now) {
-    const { profile } = this
-    const from = profile.level
-    const { gain, levels } = addXp(profile, stepXp(profile, now) * mult)
-    profile.stats.steps += legsOf(profile)
-    this.emit('step', { gain, xp: profile.xp, level: profile.level, from, bubble: this.pad >= 0 && now < this.bubbleUntil })
-    // Got there without a treadmill: nothing to hop off.
-    if ((levels || this.pad >= 0) && this.tutorial('trained') && this.pad < 0) this.tutorial('hop')
-  }
-
-  tickBubbles(now) {
-    if (this.bubble && now >= this.bubble.until) {
-      this.missed += 1
-      this.emit('missed', { id: this.bubble.id, total: this.missed })
-      this.bubble = null
-      this.nextBubble = now + this.bubbleGap()
-    }
-    if (this.bubble || now < this.nextBubble) return
-    let roll = this.rand() * BUBBLES.reduce((sum, b) => sum + b.weight, 0)
-    const kind = BUBBLES.find((b) => (roll -= b.weight) < 0) ?? BUBBLES[0]
-    this.bubbleId += 1
-    this.bubble = { id: this.bubbleId, kind: kind.id, until: now + BUBBLE_LIFE * 1000 }
-    if (this.profile.passes.autoBubbles) this.pop(now, true)
-    else this.emit('bubble', { id: this.bubble.id, kind: kind.id })
-  }
-
-  pop(now, auto) {
-    const { id, kind } = this.bubble
-    const { mult, seconds } = BUBBLES.find((b) => b.id === kind)
-    this.bubble = null
-    this.nextBubble = now + this.bubbleGap()
-    this.bubbleMult = mult
-    this.bubbleUntil = now + seconds * 1000
-    this.emit('popped', { id, kind, auto })
-    this.quest('bubbles', 1, now)
-  }
-
-  /** Full Grip right now: what the host's climbing check goes by. */
-  get grip() {
-    return this.racing?.can.grip ?? Math.max(this.setOffWith, gripOf(this.profile))
+  heal(dt, now) {
+    const max = maxHealth(this.profile)
+    if (this.down || this.health >= max || now - this.hurtAt < HEAL.after) return
+    this.health = Math.min(max, this.health + max * HEAL.share * dt)
+    if (now - this.healNewsAt < 400 && this.health < max) return
+    this.healNewsAt = now
+    this.emit('healed', { hp: Math.ceil(this.health), max })
   }
 }

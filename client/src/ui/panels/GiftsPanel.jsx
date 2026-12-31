@@ -17,7 +17,7 @@ export function GiftsPanel() {
   const session = useGame((s) => s.session)
   const now = useNow(1000)
   return (
-    <Panel title="Free Gifts" icon="gift" width={1120}>
+    <Panel title="Free Gifts" icon="gift" width={1120} face={COLORS.cyan}>
       <div className="gift-grid grid" style={{ gap: u(16) }}>
         {playtimeStatus(session, now).map(({ index, state, unlocksIn }) => {
           const { icon } = PLAYTIME_REWARDS[index]
@@ -29,7 +29,7 @@ export function GiftsPanel() {
               onClick={() => state === 'ready' && actions.claimPlaytime(index)}
               disabled={state !== 'ready'}
               title={label}
-              face={state === 'ready' ? COLORS.green : COLORS.blue}
+              face={state === 'ready' ? COLORS.green : COLORS.slate}
               className="flex-col"
               style={{ padding: `${u(14)} ${u(6)}`, gap: u(8), opacity: state === 'claimed' ? 0.55 : 1 }}
             >

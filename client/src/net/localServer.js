@@ -1,10 +1,10 @@
+import { Arena } from '@shared/arena'
 import { normalizeProfile } from '@shared/logic'
-import { Race } from '@shared/race'
 import { PlayerSession } from '@shared/session'
 
 import { runtime } from '../game/runtime'
 
-const SAVE_KEY = 'cl.save.v1'
+const SAVE_KEY = 'scythe.save.v1'
 const TICK_MS = 100
 const SAVE_MS = 5000
 
@@ -34,10 +34,12 @@ export function createLocalServer({ id, name, onEvent }) {
     // would never see a change (same reference) and could edit server state.
     emit: (type, payload) => onEvent(type, payload ? structuredClone(payload) : payload),
     getPosition: () => runtime.player.position,
+    // (The mover follows with the 'place' event, in this same tick.)
+    onPlace: ({ x, y, z }) => runtime.player.position.set(x, y, z),
   })
-
-  // A room of one: against the clock.
-  const race = new Race(new Map([['me', { name, session }]]))
+  // The room's boss, for a room of one.
+  const arena = new Arena({ now: startedAt, emitAll: (type, payload) => onEvent(type, structuredClone(payload)) })
+  arena.add(session, 'me')
 
   const save = () => {
     try {
@@ -51,9 +53,10 @@ export function createLocalServer({ id, name, onEvent }) {
   let last = performance.now()
   const tickId = setInterval(() => {
     const t = performance.now()
-    session.tick(Math.min(0.5, (t - last) / 1000), Date.now())
+    const dt = Math.min(0.5, (t - last) / 1000)
     last = t
-    race.tick(Date.now())
+    arena.tick(dt, Date.now())
+    session.tick(dt, Date.now())
   }, TICK_MS)
   const saveId = setInterval(save, SAVE_MS)
   const onHide = () => {
@@ -63,9 +66,10 @@ export function createLocalServer({ id, name, onEvent }) {
   document.addEventListener('visibilitychange', onHide)
 
   session.sendProfile()
+  onEvent('boss', arena.bossNews(startedAt))
+  // From a room that was lost, wherever you were in it: start at home.
+  session.goHome('home')
   session.welcome(startedAt)
-  // Still running on a treadmill from before (the connection was lost): carry on.
-  if (runtime.player.pad >= 0) session.handle('run', { index: runtime.player.pad }, startedAt)
 
   return {
     send(type, payload) {
@@ -76,8 +80,7 @@ export function createLocalServer({ id, name, onEvent }) {
         save()
         return
       }
-      if (type === 'race') race.ask('me', Date.now())
-      else session.handle(type, payload, Date.now())
+      session.handle(type, payload, Date.now())
     },
     close() {
       clearInterval(tickId)

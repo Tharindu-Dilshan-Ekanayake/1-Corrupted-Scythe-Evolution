@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 
 import { runtime } from '../game/runtime'
-import { useGame } from '../store/game'
+import { busyScreen, useGame } from '../store/game'
 import { COLORS } from './hud/style'
+import Icon from './Icon'
 import { useTouch } from './useTouch'
 
 /** Joystick travel radius, in CSS pixels. */
@@ -31,8 +32,8 @@ function release(stick, base, knob) {
 
 /**
  * On-screen controls for touch: a floating joystick that appears wherever the left side of
- * the screen is touched, and a jump button. Everything else is walking onto things: a
- * treadmill, a wall to climb, a body stand.
+ * the screen is touched, a big scythe to swing (held: again and again) and a jump button. The
+ * special is the HUD's (hud/SpecialButton.jsx). Everything else is walking up to things.
  *
  * The stick takes fingers only, from the window: on a touchscreen laptop the very first touch
  * steers already, and the mouse still turns the camera anywhere on the screen.
@@ -42,8 +43,9 @@ function release(stick, base, knob) {
  */
 export function TouchControls() {
   const isTouch = useTouch()
-  // Out of the way of a win, an unlock or a rebirth.
-  const hidden = useGame((s) => s.unlocked !== null || s.reborn !== null)
+  // Out of the way of whatever has the whole screen.
+  const hidden = useGame(busyScreen)
+  const scythe = useGame((s) => s.profile.scythe)
   const zoneRef = useRef(null)
   const baseRef = useRef(null)
   const knobRef = useRef(null)
@@ -105,6 +107,7 @@ export function TouchControls() {
       window.removeEventListener('blur', onBlur)
       release(s, base, knob)
       runtime.input.jump = false
+      runtime.input.swing = false
     }
   }, [hidden])
 
@@ -132,30 +135,39 @@ export function TouchControls() {
         </div>
       </div>
 
-      <button
-        type="button"
-        aria-label="Jump"
-        className="touch-jump pp-btn pp-chunky absolute z-20 flex touch-none items-center justify-center rounded-full text-white"
-        style={{ ...roundButton(70, COLORS.slate), visibility }}
-        onPointerDown={(e) => {
-          e.preventDefault()
-          runtime.input.jump = true
-        }}
-        onPointerUp={() => {
-          runtime.input.jump = false
-        }}
-        onPointerCancel={() => {
-          runtime.input.jump = false
-        }}
-        onPointerLeave={() => {
-          runtime.input.jump = false
-        }}
-      >
-        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="3.5">
+      <Held action="swing" label="Swing" className="touch-swing" size={88} face={COLORS.purple} hidden={hidden || !isTouch}>
+        <Icon name={`scythe:${scythe}`} size={62} />
+      </Held>
+      <Held action="jump" label="Jump" className="touch-jump" size={62} face={COLORS.slate} hidden={hidden || !isTouch}>
+        <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="3.5">
           <path d="M5 15l7-7 7 7" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-      </button>
+      </Held>
     </>
+  )
+}
+
+/** A round button that is `runtime.input[action]` for as long as it's held. */
+function Held({ action, label, className, size, face, hidden, children }) {
+  const set = (value) => () => {
+    runtime.input[action] = value
+  }
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={`${className} pp-btn pp-chunky absolute z-20 flex touch-none items-center justify-center rounded-full p-0 text-white`}
+      style={{ ...roundButton(size, face), visibility: hidden ? 'hidden' : 'visible' }}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        runtime.input[action] = true
+      }}
+      onPointerUp={set(false)}
+      onPointerCancel={set(false)}
+      onPointerLeave={set(false)}
+    >
+      {children}
+    </button>
   )
 }
 

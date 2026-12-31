@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { useBloxity } from './bloxity/BloxityContext'
 import GameController from './GameController'
+import { startFilm } from './game/film'
 import GameScene from './game/GameScene'
 import { runtime } from './game/runtime'
 import { useGame } from './store/game'
@@ -12,7 +13,6 @@ import { prefetchPanels } from './ui/panels/panelLoaders'
 import Panels from './ui/panels/Panels'
 import PopupLayer from './ui/PopupLayer'
 import ReplacedOverlay from './ui/ReplacedOverlay'
-import ScreenFade from './ui/ScreenFade'
 import TouchControls from './ui/TouchControls'
 
 function App() {
@@ -39,7 +39,10 @@ function App() {
   useEffect(() => {
     if (!entered) return
     performance.mark('pp:entered')
-    runtime.player.frozen = false
+    // (Somebody new sees themselves first.)
+    const { profile } = useGame.getState()
+    if (profile.tutorialStep === 0 && !profile.stats.swings) startFilm()
+    else runtime.player.frozen = false
     game.loadingEnd()
   }, [entered, game])
 
@@ -56,7 +59,6 @@ function App() {
           <Panels />
         </>
       )}
-      <ScreenFade />
       <ReplacedOverlay />
       <LoadingScreen built={ready} done={entered} />
     </div>

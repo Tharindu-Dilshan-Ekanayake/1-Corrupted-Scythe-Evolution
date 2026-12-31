@@ -16,6 +16,7 @@ const KEY_MAP = {
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'jump',
+  KeyF: 'swing',
 }
 
 export function useKeyboard() {
@@ -25,6 +26,7 @@ export function useKeyboard() {
     left: false,
     right: false,
     jump: false,
+    swing: false,
   })
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh } from 'three'
 
+import { joinSigns } from './declutter'
 import { ARROW, glyphOf, hasGlyph, textMaterial } from './glyphs'
 
 const WHITE = new Color('#ffffff')
@@ -30,6 +31,8 @@ export class TextBuilder {
   constructor() {
     this.blocks = []
     this.sets = { flat: [], billboard: [] }
+    /** What declutter.js has to know of each floating one. */
+    this.signs = []
   }
 
   /** Text on a surface: see layFlat. */
@@ -107,18 +110,23 @@ export class TextBuilder {
     this.quad('flat', [p(-w, -h), p(w, -h), p(w, h), p(-w, h)], g, c, c, 0)
   }
 
-  /** Floating text, facing the camera, gone past `fade` metres. */
+  /** Floating text, facing the camera, gone past `fade` metres, or while a nearer one is in front (declutter.js). */
   layBillboard({ lines, at, fade = 60, gap = 1.05 }) {
     let height = 0
     for (const line of lines) height += line.size * gap
     let y = height / 2
+    const quads = this.sets.billboard
+    const from = quads.length
     for (const line of lines) {
       const middle = y - (line.size * gap) / 2
       y -= line.size * gap
       this.line(line, 0, (x0, x1, y0, y1, g, top, bottom) => {
-        this.sets.billboard.push({ at, box: [x0, middle + y0, x1, middle + y1], g, top, bottom, fade })
+        quads.push({ at, box: [x0, middle + y0, x1, middle + y1], g, top, bottom, fade })
       })
     }
+    let w = 0
+    for (let i = from; i < quads.length; i += 1) w = Math.max(w, quads[i].box[2])
+    this.signs.push({ at, w, h: height / 2, fade, from: from * 4, to: quads.length * 4 })
   }
 
   /** The finished meshes: `[flat?, billboard?]`, sharing the atlas and its materials. */
@@ -163,10 +171,14 @@ export class TextBuilder {
       const mesh = new Mesh(geometry, textMaterial(kind))
       mesh.renderOrder = kind === 'flat' ? 3 : 10
       mesh.matrixAutoUpdate = false
-      if (kind === 'billboard') mesh.frustumCulled = false
+      if (kind === 'billboard') {
+        mesh.frustumCulled = false
+        joinSigns(mesh, this.signs)
+      }
       meshes.push(mesh)
     }
     this.sets = { flat: [], billboard: [] }
+    this.signs = []
     return meshes
   }
 }

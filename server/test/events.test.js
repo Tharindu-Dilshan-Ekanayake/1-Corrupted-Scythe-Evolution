@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { BUBBLE_EVERY, TUTORIAL } from '../../shared/balance.js'
+import { createWave } from '../../shared/combat.js'
 import { earned, knob, KNOBS, knobValues, setKnobs } from '../../shared/knobs.js'
-import { addXp, applyWin, buyProduct, claimDaily, createProfile, giftLabel, gripOf, winsOf } from '../../shared/logic.js'
-import { Race } from '../../shared/race.js'
-import { PlayerSession } from '../../shared/session.js'
-import { SECTIONS, SPAWN, STAGES } from '../../shared/world.js'
+import { addSwings, buyProduct, claimDaily, createProfile, giftLabel, luckOf, takeWins, winsOf } from '../../shared/logic.js'
 import { knobNews, liveEvents, onKnobsChange, startEvents } from '../src/events.js'
 
 const NOW = 1_800_000_000_000
@@ -72,7 +69,7 @@ test('declares the whole list, then follows the live values', async () => {
   assert.equal(told, 1)
   assert.equal(knob('winsMultiplier'), 2)
   assert.equal(knobNews().knobs.skyColor, '#ff8a3d')
-  assert.equal(knob('xpMultiplier'), 1, 'left out: as always')
+  assert.equal(knob('corruptionMultiplier'), 1, 'left out: as always')
   assert.equal(liveEvents()[0].name, 'Double')
   assert.equal(b.waits[0].ms, 15_000, 'never more often')
   await b.next()
@@ -105,13 +102,13 @@ test('no hosting, no calls; a refused token is not tried again', async () => {
 })
 
 test('nonsense falls back to normal, and nothing leaves its range', () => {
-  setKnobs({ winsMultiplier: 99, xpMultiplier: 'lots', gripBoost: -1, skyColor: 'red', fogColor: '#12345', fogDensity: NaN, __proto__: null, other: 5 })
+  setKnobs({ winsMultiplier: 99, corruptionMultiplier: 'lots', luck: -1, skyColor: 'red', fogColor: '#12345', fogDensity: NaN, __proto__: null, other: 5 })
   const v = knobValues()
   assert.equal(v.winsMultiplier, 3)
-  assert.equal(v.xpMultiplier, 1)
-  assert.equal(v.gripBoost, 1)
-  assert.equal(v.skyColor, '#19b9f2')
-  assert.equal(v.fogColor, '#b8f4f4')
+  assert.equal(v.corruptionMultiplier, 1)
+  assert.equal(v.luck, 1)
+  assert.equal(v.skyColor, '#2f9df0')
+  assert.equal(v.fogColor, '#b4e4fa')
   assert.equal(v.fogDensity, 0)
   assert.equal(v.other, undefined)
   setKnobs(null)
@@ -120,57 +117,26 @@ test('nonsense falls back to normal, and nothing leaves its range', () => {
 
 test('rewards earned in play multiply; things bought do not', () => {
   const p = createProfile('a', 'A')
-  setKnobs({ winsMultiplier: 1.5, xpMultiplier: 3 })
+  setKnobs({ winsMultiplier: 1.5, corruptionMultiplier: 2, luck: 3 })
   assert.equal(earned('wins', 3), 5)
   assert.equal(earned('wins', 0), 0)
-  assert.equal(applyWin(p, 1, NOW).wins, Math.round(STAGES[1].wins * 1.5))
-  assert.equal(addXp(p, 2).gain, 6)
+  assert.equal(addSwings(p, 1, NOW).gain, 2)
+  assert.equal(takeWins(p, 2, false, NOW).wins, 15)
+  assert.equal(luckOf(p), 3)
   setKnobs({ winsMultiplier: 3 })
-  assert.equal(giftLabel(p, 0), `+${winsOf(p, { wins: 5, climbs: 0.5 })} Wins`)
+  assert.equal(winsOf(p, { wins: 5 }), 15)
+  assert.equal(giftLabel(p, 0), '+9 Wins')
   const before = p.wins
   const { wins } = claimDaily(p, NOW)
   assert.equal(p.wins - before, wins)
-  setKnobs({})
-  assert.equal(wins, 3 * claimDaily(createProfile('b', 'B'), NOW).wins)
-  setKnobs({ winsMultiplier: 3, xpMultiplier: 3 })
   p.wins = 1000
-  const { level } = p
-  assert.ok(buyProduct(p, 'starter_pack', NOW).ok)
-  assert.equal(p.level, level + 10)
-  assert.equal(p.wins, 960)
+  assert.ok(buyProduct(p, 'corruption_x2', NOW).ok)
+  assert.equal(p.wins, 400)
 })
 
-test('sticky legs: more Grip for all but in races, kept to the end of the climb it began in', () => {
-  const p = createProfile('a', 'A')
-  p.tutorialStep = TUTORIAL.length
-  const plain = gripOf(p)
-  const pos = { ...SPAWN }
-  const session = new PlayerSession(p, { now: NOW, emit: () => {}, getPosition: () => pos })
-  setKnobs({ gripBoost: 1.5 })
-  session.tick(0.1, NOW)
-  assert.equal(session.grip, gripOf(p))
-  assert.ok(session.grip >= Math.floor(plain * 1.5))
-  Object.assign(pos, { x: 0, y: 0, z: SECTIONS[0].z0 - 3 })
-  setKnobs({})
-  session.tick(0.1, NOW + 100)
-  assert.ok(session.grip > plain, 'still on the wall')
-  Object.assign(pos, SPAWN)
-  session.tick(0.1, NOW + 200)
-  assert.equal(session.grip, plain)
-
-  const race = new Race(new Map([['me', { name: 'A', session }]]))
-  setKnobs({ gripBoost: 1.5 })
-  race.ask('me', NOW)
-  for (let t = 0; t < 200 && !session.racing; t += 1) race.tick(NOW + t * 100)
-  assert.ok(session.racing)
-  const { grip } = session
-  setKnobs({})
-  assert.equal(session.grip, grip, 'the same for everyone, event or not')
-})
-
-test('bubble rush: up to three times as often', () => {
-  const session = new PlayerSession(createProfile('a', 'A'), { now: NOW, emit: () => {}, getPosition: () => SPAWN, rand: () => 0 })
-  assert.equal(session.bubbleGap(), BUBBLE_EVERY[0] * 1000)
-  setKnobs({ bubbleRush: 3 })
-  assert.equal(session.bubbleGap(), (BUBBLE_EVERY[0] * 1000) / 3)
+test('golden rush: up to five times as many golden ones', () => {
+  let n = 0
+  const rand = () => ((n += 0.37) % 1)
+  const golden = (luck) => Array.from({ length: 200 }, () => createWave(6, rand, luck).foes).flat().filter((f) => f.golden).length
+  assert.ok(golden(5) > golden(1) * 3)
 })

@@ -1,19 +1,18 @@
 import { useEffect } from 'react'
 
 import { useGame } from '../../store/game'
-import { brick, COLORS, u } from '../hud/style'
+import { brick, COLORS, line, u } from '../hud/style'
 import Icon from '../Icon'
 import StrokeText from '../StrokeText'
 
 /**
- * The game's modal panel: a tinted see-through plate of studs, the title riding its top
- * edge with an icon, and a red X on the corner. Escape or a click outside closes it.
+ * The game's modal panel: a header in its own colour with an icon standing on it, a red X at its
+ * end, and a dark studded plate under it. Escape or a click outside closes it.
  *
- * @param {{ title: string, icon?: string, width?: number, tint?: string,
- *           children: React.ReactNode }} props `width` in reference pixels; `tint` an
- *   'r g b' colour for the plate
+ * @param {{ title: string, icon?: string, width?: number, face?: string,
+ *           children: React.ReactNode }} props `width` in reference pixels
  */
-export function Panel({ title, icon, width = 950, tint = '34 52 96', children }) {
+export function Panel({ title, icon, width = 950, face = COLORS.purple, aside, children }) {
   const close = useGame((s) => s.closePanel)
 
   useEffect(() => {
@@ -26,44 +25,46 @@ export function Panel({ title, icon, width = 950, tint = '34 52 96', children })
 
   return (
     <div
-      className="pp-font pp-panel-room pointer-events-auto absolute inset-0 z-40 flex items-center justify-center"
-      style={{ background: 'rgba(10, 12, 22, 0.35)' }}
+      className="pp-font pp-panel-room pointer-events-auto absolute inset-0 z-40 flex items-center justify-center text-white"
+      style={{ background: 'rgba(16, 8, 26, 0.45)' }}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) close()
       }}
     >
-      <div className="pp-panel-in pp-panel-fit relative" style={{ '--fit': width + 110, width: u(width) }}>
+      <div className="pp-panel-in pp-panel-fit relative" style={{ '--fit': width + 40, width: u(width) }}>
+        <div className="pp-studs relative flex items-center" style={{ height: `max(${u(92)}, 40px)`, marginTop: u(36), paddingRight: u(12), gap: u(16), ...brick(face), border: line(5), borderRadius: `${u(8)} ${u(8)} 0 0` }}>
+          {icon && <Icon name={icon} size={u(124)} style={{ margin: `${u(-40)} 0 0 ${u(12)}` }} />}
+          <span className="min-w-0 flex-1" style={{ fontSize: `max(${u(52)}, 20px)`, lineHeight: 1, paddingLeft: icon ? 0 : u(24) }}>
+            <StrokeText stroke="0.18em">{title}</StrokeText>
+          </span>
+          {aside}
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close"
+            className="pp-btn pp-chunky flex items-center justify-center p-0"
+            style={{ flex: 'none', width: `max(${u(70)}, 32px)`, height: `max(${u(70)}, 32px)`, ...brick(COLORS.red), border: line(4), borderRadius: u(8) }}
+          >
+            <Icon name="close" size="64%" />
+          </button>
+        </div>
         <div
           className="pp-studs"
           style={{
-            marginTop: u(50),
-            padding: `${u(36)} 0 ${u(6)}`,
+            marginTop: u(-5),
             // As solid as the player's Bloxity background_transparency setting (integration.js).
-            backgroundColor: `rgb(${tint} / var(--panel-alpha, 0.9))`,
+            backgroundColor: 'rgb(42 32 62 / var(--panel-alpha, 0.94))',
             backgroundImage: 'var(--studs)',
-            border: `${u(5)} solid #16182a`,
-            borderRadius: u(8),
+            border: line(5),
+            borderRadius: `0 0 ${u(8)} ${u(8)}`,
           }}
         >
           {/* The list is a layer of its own: buttons cut off at the edge are then cut by the
               compositor, not by a shader the game has to wait for (see index.css). */}
-          <div style={{ maxHeight: `calc(100dvh - var(--ad-bottom) - ${u(150)} - 12px)`, overflowY: 'auto' }}>
-            <div style={{ padding: u(24), willChange: 'transform' }}>{children}</div>
+          <div style={{ maxHeight: `calc(100dvh - var(--ad-bottom) - max(${u(92)}, 40px) - ${u(70)} - 12px)`, overflowY: 'auto' }}>
+            <div style={{ padding: `${u(24)} ${u(24)} ${u(28)}`, willChange: 'transform' }}>{children}</div>
           </div>
         </div>
-        <div className="pointer-events-none absolute flex items-center leading-none" style={{ left: u(-18), top: u(4), fontSize: u(56), gap: u(12) }}>
-          {icon && <Icon name={icon} size={u(94)} />}
-          <StrokeText stroke={u(11)}>{title}</StrokeText>
-        </div>
-        <button
-          type="button"
-          onClick={close}
-          aria-label="Close"
-          className="pp-btn pp-chunky absolute flex items-center justify-center"
-          style={{ right: u(-46), top: u(2), width: `max(${u(98)}, 38px)`, height: `max(${u(98)}, 38px)`, ...brick(COLORS.red), border: `${u(6)} solid #1b1b1f`, borderRadius: u(18) }}
-        >
-          <Icon name="close" size="62%" />
-        </button>
       </div>
     </div>
   )

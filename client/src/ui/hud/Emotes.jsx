@@ -4,11 +4,11 @@ import { EMOTES } from '@shared/emotes'
 
 import { sfx } from '../../audio/sfx'
 import { playEmote } from '../../game/emotes'
-import { guideOver, useGame } from '../../store/game'
+import { busyScreen, guideOver, useGame } from '../../store/game'
 import Icon from '../Icon'
 import StrokeText from '../StrokeText'
 import { useTouch } from '../useTouch'
-import { BAR, brick, COLORS, u } from './style'
+import { BAR, brick, COLORS, line, u } from './style'
 
 /** Typing in a box somewhere on the page is not playing. */
 const typing = (e) => e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')
@@ -18,7 +18,7 @@ function Picker({ onPick, keys }) {
   return (
     <div
       className="hud-emotes pp-panel-in pointer-events-auto absolute z-30 grid grid-cols-4"
-      style={{ gap: u(10), padding: u(14), background: BAR, border: `${u(6)} solid #171b27`, borderRadius: u(24) }}
+      style={{ gap: u(10), padding: u(14), background: BAR, border: line(6), borderRadius: u(16) }}
     >
       {EMOTES.map(({ id, name }, i) => (
         <button
@@ -44,13 +44,13 @@ function Picker({ onPick, keys }) {
   )
 }
 
-/** The smile by the jump button: opens the emotes (G), and 1 to 8 play one straight away. */
+/** The smile in the corner: opens the emotes (G), and 1 to 8 play one straight away. */
 export function Emotes() {
   const [open, setOpen] = useState(false)
   const touch = useTouch()
   const box = useRef(null)
   // Nothing in the way of the guide, or over a panel or a big moment.
-  const shown = useGame((s) => guideOver(s) && !s.panel && s.unlocked === null && s.reborn === null)
+  const shown = useGame((s) => guideOver(s) && !s.panel && !busyScreen(s))
   // Closed with it, or it would be open again afterwards.
   if (open && !shown) setOpen(false)
 
