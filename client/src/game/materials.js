@@ -53,7 +53,7 @@ export const STYLE = {
   SWIRL: 13,
 }
 /** How high the middle of a portal is, and how wide it is. */
-export const SWIRL_AT = { y: 6.4, r: 5.2 }
+export const SWIRL_AT = { y: 4.8, r: 3.7 }
 
 /** Shared clock for animated styles; the World advances it once per frame. */
 export const toyTime = { value: 0 }

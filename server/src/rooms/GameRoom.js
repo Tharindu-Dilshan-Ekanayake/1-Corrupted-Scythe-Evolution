@@ -5,10 +5,10 @@ import { AD_REWARDS } from '../../../shared/balance.js'
 import { emoteId } from '../../../shared/emotes.js'
 import { levelStatus, walkSpeed } from '../../../shared/logic.js'
 import { PlayerSession } from '../../../shared/session.js'
-import { groundAt, inArena, keepInside, SPAWN } from '../../../shared/world.js'
+import { groundAt, isAway, keepInside, SPAWN } from '../../../shared/world.js'
 import { resolveIdentity, verifyAdReward } from '../bloxityApi.js'
 import { reportLeaver } from '../bloxityLeaderboards.js'
-import { carryOverGuest, loadProfile, saveProfile } from '../db.js'
+import { carryOverGuest, lastSaves, loadProfile, saveProfile } from '../db.js'
 import { knobNews, onKnobsChange } from '../events.js'
 import { getLeaderboards } from '../leaderboards.js'
 import { activePlayers, liveRooms } from '../registry.js'
@@ -17,7 +17,9 @@ import { GameState, PlayerState } from './schema.js'
 /** Players per room. ROOM_SIZE in .github/workflows/deploy.yml must say the same. */
 export const MAX_CLIENTS = 12
 const RECONNECT_SECONDS = 20
-const AUTOSAVE_MS = 30_000
+/** Everybody is saved this often; whoever gained something worth having (`worthSaving`), this soon after. */
+const AUTOSAVE_MS = 5000
+const SOON_MS = 2000
 /** State patches to clients, and the rules' simulation, per second. */
 const PATCH_HZ = 15
 const SIM_HZ = 10
@@ -32,6 +34,10 @@ const POD = process.env.POD_NAME || `local-${process.pid}`
 const ANIMS = ['idle', 'walk', 'jump', 'dead']
 /** The highest anybody jumps (m). */
 const MAX_HIGH = 5
+
+/** Changes with whatever a player would miss: Wins, what's bought, hatched, rolled, claimed or cleared. */
+const worthSaving = ({ wins, rebirths, scythes, zones, auras, team, passes, daily, tutorialStep, stats }) =>
+  [wins, rebirths, scythes.length, zones.length, auras.length, team.join(), Object.keys(passes).length, daily.day, tutorialStep, stats.totalWins, stats.best, stats.depth, stats.hatched, stats.rolls].join('|')
 
 /** Unambiguous characters for lobby codes people read out to each other. */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -75,7 +81,7 @@ export class GameRoom extends Room {
     this.updateListing()
     liveRooms.add(this)
 
-    /** The room's boss and its duels (shared/arena.js). */
+    /** What they do together: the room's boss, the Rift, the battle (shared/arena.js). */
     this.arena = new Arena({ now: Date.now(), emitAll: (type, payload) => this.broadcast(type, payload) })
 
     // Everything the client can ask for goes through the player's session.
@@ -86,8 +92,10 @@ export class GameRoom extends Room {
       if (type === 'adReward') return this.handleAdReward(client, payload)
       const member = this.members.get(client.sessionId)
       if (!member) return
-      member.session.handle(String(type), payload || {}, Date.now())
-      this.syncPlayer(client.sessionId)
+      this.guard(type, () => {
+        member.session.handle(String(type), payload || {}, Date.now())
+        this.syncPlayer(client.sessionId)
+      })
     })
 
     // A Boxity event started or ended: everyone hears of it at once.
@@ -139,6 +147,8 @@ export class GameRoom extends Room {
       owner,
       lastPos: { x: spawnX, y: 0, z: spawnZ },
       lastPosAt: now,
+      worth: worthSaving(profile),
+      savedAt: now,
     }
     const session = new PlayerSession(profile, {
       now,
@@ -162,6 +172,7 @@ export class GameRoom extends Room {
     client.send('spawn', { x: spawnX, z: spawnZ, now })
     client.send('leaderboards', getLeaderboards())
     client.send('boss', this.arena.bossNews(now))
+    client.send('friends', this.arena.friendsNews())
     session.welcome(now)
     this.syncPlayer(client.sessionId)
     this.updateListing()
@@ -171,6 +182,8 @@ export class GameRoom extends Room {
   async onDrop(client) {
     const member = this.members.get(client.sessionId)
     if (!member || member.kicked) return
+    // They may well turn up on another pod next, and that one loads what's saved.
+    this.save(client.sessionId)
     member.reconnection = this.allowReconnection(client, RECONNECT_SECONDS)
     try {
       await member.reconnection
@@ -192,6 +205,8 @@ export class GameRoom extends Room {
     const { x, y, z } = member.lastPos
     client.send('correct', { x, y, z })
     client.send('boss', this.arena.bossNews(Date.now()))
+    client.send('friends', this.arena.friendsNews())
+    this.arena.resume(member.session, Date.now())
   }
 
   async onLeave(client) {
@@ -215,6 +230,7 @@ export class GameRoom extends Room {
    * that's staying.
    */
   async onBeforeShutdown() {
+    lastSaves()
     await this.saveAll()
     super.onBeforeShutdown()
   }
@@ -233,13 +249,13 @@ export class GameRoom extends Room {
    * view at once, and a seat held for their reconnect let go rather than left to run
    * out.
    */
-  async evict(client, reason) {
+  async evict(client, reason, save = true) {
     const member = this.members.get(client.sessionId)
     this.state.players.delete(client.sessionId)
     if (member && !member.kicked) {
       member.kicked = true
       this.arena.remove(member.session)
-      await saveProfile(member.session.profile, member.owner)
+      if (save) await saveProfile(member.session.profile, member.owner)
       member.reconnection?.reject(new Error('replaced by a new session'))
     }
     try {
@@ -251,7 +267,27 @@ export class GameRoom extends Room {
   }
 
   saveAll() {
-    return Promise.all([...this.members.values()].map((m) => (m.kicked ? null : saveProfile(m.session.profile, m.owner))))
+    return Promise.all([...this.members.keys()].map((id) => this.save(id)))
+  }
+
+  /** Saves one player. If they've gone on somewhere else meanwhile, this session is over: nothing it earned would count. */
+  async save(sessionId) {
+    const member = this.members.get(sessionId)
+    if (!member || member.kicked) return
+    member.savedAt = Date.now()
+    member.worth = worthSaving(member.session.profile)
+    if ((await saveProfile(member.session.profile, member.owner)) !== 'taken' || this.members.get(sessionId) !== member) return
+    const client = this.clients.find((c) => c.sessionId === sessionId)
+    if (client) await this.evict(client, 'You joined from another window.', false)
+  }
+
+  /** One player's trouble mustn't bring the server down for everybody. */
+  guard(what, run) {
+    try {
+      run()
+    } catch (err) {
+      console.error(`[room] ${what} failed`, err)
+    }
   }
 
   updateListing() {
@@ -295,7 +331,7 @@ export class GameRoom extends Room {
     const { session, lastPos: last } = member
     const now = Date.now()
     const { x, z } = keepInside({ x: msg.x, z: msg.z }, session.open, 0.7)
-    const floor = inArena(x) ? 0 : groundAt(x, z)
+    const floor = isAway(x) ? 0 : groundAt(x, z)
     const y = Math.min(floor + MAX_HIGH, Math.max(floor, msg.y))
     const reach = walkSpeed(session.profile) * Math.max(0.05, (now - member.lastPosAt) / 1000) + MOVE_SLACK
     if (Math.hypot(x - last.x, z - last.z) > reach) {
@@ -368,11 +404,14 @@ export class GameRoom extends Room {
 
   tick(dt) {
     const now = Date.now()
-    this.arena.tick(dt, now)
+    this.guard('the arena', () => this.arena.tick(dt, now))
     for (const [sessionId, member] of this.members) {
-      // (Nobody is fought while the connection is down.)
-      if (!member.reconnection) member.session.tick(dt, now)
-      this.syncPlayer(sessionId)
+      this.guard(`the game of ${member.playerId}`, () => {
+        // (Nobody is fought while the connection is down.)
+        if (!member.reconnection) member.session.tick(dt, now)
+        this.syncPlayer(sessionId)
+      })
+      if (now - member.savedAt > SOON_MS && member.worth !== worthSaving(member.session.profile)) this.save(sessionId)
     }
   }
 }

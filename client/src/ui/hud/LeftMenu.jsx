@@ -1,5 +1,5 @@
 import { rebirthMultiplier } from '@shared/balance'
-import { formatNumber } from '@shared/format'
+import { formatMultiplier, formatNumber } from '@shared/format'
 import { canRebirth, rebirthShare } from '@shared/logic'
 import { questsReady } from '@shared/quests'
 
@@ -62,7 +62,7 @@ function RebirthTile() {
     <Tile icon="rebirth" label="Rebirth" face={COLORS.magenta} alert={ready} onClick={() => openPanel('rebirth')}>
       <span className="absolute" style={{ right: ready ? u(20) : u(-16), top: u(-8), fontSize: u(28), lineHeight: 1 }}>
         <StrokeText stroke={u(6)} fill="#8dff5c">
-          {ready ? `x${next}` : `${share}%`}
+          {ready ? formatMultiplier(next) : `${share}%`}
         </StrokeText>
       </span>
     </Tile>

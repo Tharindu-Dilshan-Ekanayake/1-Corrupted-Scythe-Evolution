@@ -17,6 +17,7 @@ const KINDS = {
   train: { icon: 'damage', goal: 5, text: (n) => `Train ${n} minutes in a training zone` },
   item: { icon: 'items', goal: 8, text: (n) => `Collect ${n} items` },
   hatch: { icon: 'egg', goal: 3, text: (n) => `Hatch ${n} eggs` },
+  rift: { icon: 'friends', goal: 5, text: (n) => `Clear ${n} depths of the Rift` },
   gifts: { icon: 'gift', goal: 3, text: (n) => `Open ${n} free gifts` },
 }
 

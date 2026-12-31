@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { ExtrudeGeometry, Matrix4, Quaternion, Shape, Vector3 } from 'three'
 
 import { canRebirth } from '@shared/logic'
-import { beforeZone, groundAt, inArena, LOBBY, PAD, padZ, SCYTHE_STANDS, wallZ, zoneAt } from '@shared/world'
+import { beforeZone, groundAt, isAway, LOBBY, PAD, padZ, SCYTHE_STANDS, wallZ, zoneAt } from '@shared/world'
 
 import { getGame, guideStep } from '../../store/game'
 import { createToyInstances, PropBuilder } from '../blocks'
@@ -63,7 +63,7 @@ export function TutorialArrows() {
     const instanced = ref.current
     if (!instanced) return
     const { position: p, frozen } = runtime.player
-    const goal = frozen || inArena(p.x) ? null : GOALS[guideStep(getGame())?.id]?.(p)
+    const goal = frozen || isAway(p.x) ? null : GOALS[guideStep(getGame())?.id]?.(p)
     let count = 0
     if (goal) {
       const dx = goal.x - p.x

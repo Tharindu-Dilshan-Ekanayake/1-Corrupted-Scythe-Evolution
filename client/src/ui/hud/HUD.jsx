@@ -52,7 +52,7 @@ function Presents() {
 /** The top right corner: the way home, presents and settings. */
 function Corners() {
   const openPanel = useGame((s) => s.openPanel)
-  const out = useGame((s) => s.zone.stage >= 0 || s.zone.arena)
+  const out = useGame((s) => s.zone.stage >= 0 || s.zone.away !== '')
   const guided = useGame((s) => !guideOver(s))
   const home = () => {
     sfx.click()

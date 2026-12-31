@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import { auraById, EGGS, itemById, petById, RARITIES } from '@shared/balance'
+import { auraById, EGGS, itemById, petById, RARITIES, rebirthWins, RIFT } from '@shared/balance'
 import { formatMultiplier, formatNumber } from '@shared/format'
 
 import { sfx } from '../../audio/sfx'
 import { actions } from '../../net/actions'
+import { remotePlayers } from '../../net/remotePlayers'
 import { useGame } from '../../store/game'
 import Icon from '../Icon'
 import StrokeText from '../StrokeText'
@@ -134,6 +135,51 @@ function Choice({ onClick, face, title, line, price }) {
   )
 }
 
+/** Down in the Rift: you see your friends come for you. */
+function DownTogether() {
+  const { until, revive, friends } = useGame((s) => s.down)
+  const now = useNow(200)
+  return (
+    <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-between" style={{ padding: `${u(120)} 0 ${u(60)}`, border: `${u(16)} solid rgba(230, 20, 40, 0.55)` }}>
+      <span className="flex flex-col items-center" style={{ gap: u(14) }}>
+        <span className="pp-pop-in" style={big(100, 11)}>
+          <StrokeText stroke="0.15em" fill="#ff9a2e">
+            YOU&apos;RE DOWN! {Math.max(0, Math.ceil((until - now) / 1000))}
+          </StrokeText>
+        </span>
+        <span style={big(46, 5)}>
+          <StrokeText stroke="0.2em" fill="#8dff5c">
+            {friends ? 'A friend beside you gets you up!' : 'Bring a friend: they can get you up!'}
+          </StrokeText>
+        </span>
+      </span>
+      <div className="flex" style={{ gap: u(26) }}>
+        <Choice onClick={actions.revive} face={COLORS.green} title="Get up!" line="Full HP!" price={revive} />
+        <ChunkyButton onClick={actions.giveUp} title="Home" face={COLORS.red} style={{ width: `min(${u(300)}, 38vw)`, height: `max(${u(150)}, 62px)`, fontSize: `max(${u(44)}, 17px)` }}>
+          <StrokeText stroke="0.2em">Home</StrokeText>
+        </ChunkyButton>
+      </div>
+    </div>
+  )
+}
+
+/** Knocked out by a friend, or by the room's boss: back in a moment. */
+function KnockedOut() {
+  const { by } = useGame((s) => s.ko)
+  return (
+    <div className="hud-banner pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center" style={{ gap: u(14) }}>
+      <span className="pp-pop-in" style={big(110, 13)}>
+        <StrokeText stroke="0.15em" fill="#ff5a68">
+          KNOCKED OUT!
+        </StrokeText>
+      </span>
+      <span style={big(50, 6)}>
+        <StrokeText stroke="0.2em">{by ? `by ${remotePlayers.get(by)?.name ?? 'a friend'}` : 'Up again in a moment!'}</StrokeText>
+      </span>
+    </div>
+  )
+}
+
 /** You're down: up again, on past them, or home, before the clock runs out. */
 function Down() {
   const { until, revive, skip } = useGame((s) => s.down)
@@ -171,6 +217,18 @@ const CONFETTI = Array.from({ length: 26 }, (_, i) => ({
   time: `${2 + (i % 5) * 0.3}s`,
 }))
 
+function Found({ id }) {
+  const { name, rarity } = itemById(id)
+  return (
+    <span className="flex items-center" style={{ gap: u(12), ...big(46, 6) }}>
+      <Icon name={`item:${id}`} size="1.6em" />
+      <StrokeText stroke="0.2em" fill={RARITIES[rarity].color}>
+        {name}
+      </StrokeText>
+    </span>
+  )
+}
+
 const BANNERS = {
   clear: () => (
     <span style={big(116, 12)}>
@@ -179,7 +237,62 @@ const BANNERS = {
       </StrokeText>
     </span>
   ),
-  won: ({ wins, triple }) => (
+  depth: ({ depth, wins, best, item }) => (
+    <>
+      <span style={big(104, 11)}>
+        <StrokeText stroke="0.15em" fill="#7dffd0">
+          DEPTH {depth} CLEAR!
+        </StrokeText>
+      </span>
+      {wins > 0 && <Wins amount={wins} size={60} prefix="+" />}
+      {best && (
+        <span style={big(44, 5.4)}>
+          <StrokeText stroke="0.2em" fill="#e2b0ff">
+            NEW BEST! +{Math.round(RIFT.power * 100)}% Corruption forever
+          </StrokeText>
+        </span>
+      )}
+      {item && <Found id={item} />}
+    </>
+  ),
+  riftEnd: ({ depth, wins, best }) => (
+    <>
+      <span style={big(84, 9)}>
+        <StrokeText stroke="0.15em" fill="#7dffd0">
+          YOU REACHED DEPTH {depth}!
+        </StrokeText>
+      </span>
+      {wins > 0 && <Wins amount={wins} size={64} prefix="+" />}
+      {best && (
+        <span style={big(48, 6)}>
+          <StrokeText stroke="0.2em" fill="#ffe14a">
+            Your best yet!
+          </StrokeText>
+        </span>
+      )}
+    </>
+  ),
+  go: () => (
+    <span style={big(150, 18)}>
+      <StrokeText stroke="0.15em" fill="#ff5a3c">
+        FIGHT!
+      </StrokeText>
+    </span>
+  ),
+  battle: ({ won, winner, knockouts, wins }) => (
+    <>
+      <span style={big(120, 13)}>
+        <StrokeText stroke="0.15em" gradient={won ? GRADIENTS.gold : undefined} fill={won ? undefined : '#8fe8ff'}>
+          {won ? 'YOU WIN!' : 'GOOD FIGHT!'}
+        </StrokeText>
+      </span>
+      <span style={big(50, 6)}>
+        <StrokeText stroke="0.2em">{won ? `${knockouts} knockouts` : winner ? `${winner} wins` : 'Nobody wins'}</StrokeText>
+      </span>
+      {wins > 0 && <Wins amount={wins} size={60} prefix="+" />}
+    </>
+  ),
+  won: ({ wins }) => (
     <>
       <span className="relative flex">
         <Rays size={`min(${u(460)}, 60vh)`} color="rgba(255, 214, 80, 0.6)" />
@@ -190,13 +303,6 @@ const BANNERS = {
           +{formatNumber(wins)} {wins === 1 ? 'WIN' : 'WINS'}!
         </StrokeText>
       </span>
-      {triple && (
-        <span style={big(60, 7)}>
-          <StrokeText stroke="0.2em" fill="#d99bff">
-            TRIPLE!
-          </StrokeText>
-        </span>
-      )}
     </>
   ),
   scythe: ({ scythe }) => (
@@ -222,7 +328,7 @@ const BANNERS = {
       </span>
     </>
   ),
-  rebirth: ({ rebirths, multiplier, zone }) => (
+  rebirth: ({ rebirths, multiplier, zone, prize }) => (
     <>
       <span className="flex items-center" style={{ gap: u(20) }}>
         <Icon name="rebirth" size={`min(${u(130)}, 14vw)`} />
@@ -234,9 +340,22 @@ const BANNERS = {
       </span>
       <span style={big(92, 10)}>
         <StrokeText stroke="0.16em" fill="#8fe8ff">
-          {formatMultiplier(multiplier)}
+          {formatMultiplier(multiplier)} Corruption
         </StrokeText>
       </span>
+      <span style={big(60, 7)}>
+        <StrokeText stroke="0.18em" fill="#ffd23a">
+          {formatMultiplier(rebirthWins(rebirths))} Wins
+        </StrokeText>
+      </span>
+      {prize && (
+        <span className="flex items-center text-center" style={{ gap: u(12), maxWidth: '92vw', ...big(46, 5) }}>
+          <Icon name="gift" size="1.6em" style={{ flex: 'none' }} />
+          <StrokeText stroke="0.2em" fill="#8dff5c" style={{ whiteSpace: 'normal' }}>
+            {prize}
+          </StrokeText>
+        </span>
+      )}
       {zone && (
         <span style={big(52, 6)}>
           <StrokeText stroke="0.2em" fill="#8dff5c">
@@ -257,14 +376,7 @@ const BANNERS = {
         <StrokeText stroke="0.2em">{text}</StrokeText>
       </span>
       {wins > 0 && <Wins amount={wins} size={64} prefix="+" />}
-      {item && (
-        <span className="flex items-center" style={{ gap: u(12), ...big(46, 6) }}>
-          <Icon name={`item:${item}`} size="1.6em" />
-          <StrokeText stroke="0.2em" fill={RARITIES[itemById(item).rarity].color}>
-            {itemById(item).name}
-          </StrokeText>
-        </span>
-      )}
+      {item && <Found id={item} />}
     </>
   ),
   defeat: ({ text }) => (
@@ -286,14 +398,15 @@ function Banner() {
   const banner = useGame((s) => s.banner)
   const clear = useGame((s) => s.clearBanner)
   if (!banner) return null
+  const { key, ...said } = banner
   const Words = BANNERS[banner.kind]
   if (!Words) return null
-  const party = banner.kind === 'rebirth' || banner.kind === 'victory'
+  const party = banner.kind === 'rebirth' || banner.kind === 'victory' || (banner.kind === 'battle' && banner.won)
   return (
-    <div key={banner.key} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+    <div key={key} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {party && CONFETTI.map((c, i) => <span key={i} className="pp-confetti absolute" style={{ left: c.left, top: '-6%', width: u(16), height: u(26), background: c.color, animationDelay: c.delay, animationDuration: c.time }} />)}
       <div className="hud-banner pp-result-in absolute inset-x-0 flex flex-col items-center" style={{ gap: u(14) }} onAnimationEnd={(e) => e.target === e.currentTarget && clear()}>
-        <Words {...banner} />
+        <Words {...said} />
       </div>
     </div>
   )
@@ -301,13 +414,16 @@ function Banner() {
 
 /** The big moments. */
 export function Moments() {
-  const down = useGame((s) => s.down !== null)
+  const down = useGame((s) => (s.down ? (s.down.where === 'rift' ? 'rift' : 'stage') : null))
+  const ko = useGame((s) => s.ko !== null)
   const hatched = useGame((s) => s.hatched)
   const rolled = useGame((s) => s.rolled)
   return (
     <>
-      {!down && !hatched && !rolled && <Banner />}
-      {down && <Down />}
+      {!down && !ko && !hatched && !rolled && <Banner />}
+      {down === 'stage' && <Down />}
+      {down === 'rift' && <DownTogether />}
+      {ko && <KnockedOut />}
       {hatched && <Hatched key={hatched.id} {...hatched} />}
       {rolled && <Rolled {...rolled} key={rolled.key} />}
     </>

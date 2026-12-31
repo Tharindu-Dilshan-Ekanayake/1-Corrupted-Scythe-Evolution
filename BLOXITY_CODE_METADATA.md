@@ -6,11 +6,11 @@ hasScore: true
 # +1 Corrupted Scythe Evolution: Boxity integration
 
 You play your Bloxity avatar with a scythe. Every swing gives Corruption, which is level and damage
-alike; with it you fight through eighteen stages of enemies. Pads behind each stage pay Wins and send
+alike; with it you fight through twenty-four stages of enemies. Pads behind each stage pay Wins and send
 you home; Wins buy better scythes, eggs, training zones and upgrades, and a rebirth trades Corruption
 for a bigger multiplier. Enemies can bring the player down: a "REVIVE?" screen offers to get up again or
 skip the stage for Wins, or to go home, and nothing is lost. Every five minutes a boss comes for the
-whole room, and two players can duel in the ring.
+whole room. Friends can also fight waves together in the Rift, or each other in the battle arena; neither costs anything.
 
 Rooms hold 12 players (`MAX_CLIENTS` in `server/src/rooms/GameRoom.js`, `ROOM_SIZE` in
 `.github/workflows/deploy.yml`, sent as `roomSize`: keep them the same). How many rooms a pod takes is Boxity's

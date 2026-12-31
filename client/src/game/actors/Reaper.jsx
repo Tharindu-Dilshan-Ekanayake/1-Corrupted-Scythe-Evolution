@@ -7,13 +7,15 @@ import { ARENA } from '@shared/world'
 import { useQuality } from '../../store/quality'
 import { asToyInstance, createToyInstances, disposeBlocks, PropBuilder } from '../blocks'
 import { sharedMaterials, STYLE } from '../materials'
-import { strikePose } from './bossPose'
+import { runtime } from '../runtime'
+import { ease, strikePose, thrown } from './bossPose'
 
 /**
  * The Grim Reaper, one of the room's bosses, afloat over a circle of dark light: a skull in a
  * hood on a torn robe (one mesh), the arm with the scythe and the one with the lantern (one
- * each), and the smoke under it and the souls round it, balls in one draw call. The scythe comes
- * down on you with a blast. Only there while it's up.
+ * each), and the smoke under it and the souls round it, balls in one draw call. It flies at
+ * whom it's after with its scythe, spins right round for a wave, throws up souls for the rain, hangs its head when it's
+ * dizzy, and is whirled away when it's beaten. Only there while it's up.
  */
 
 const { SMOOTH, GLOW } = STYLE
@@ -22,7 +24,14 @@ const SIZE = 0.81
 
 const SMOKE = { trails: 9, long: 7 }
 const SOULS = { count: 6, long: 5 }
-const MAX = SMOKE.trails * SMOKE.long + SOULS.count * SOULS.long
+/** The tail of a soul it has thrown, and the stars it sees. */
+const THROWN_TAIL = 3
+const STARS = 6
+const MAX = SMOKE.trails * SMOKE.long + SOULS.count * SOULS.long + 12 * THROWN_TAIL + STARS
+/** How near it flies to whom it strikes at (m), and how far down it waits. */
+const NEAR = 6.5
+const UNDER = 13
+const STAR = new Color('#ffe23a')
 const SMOKES = ['#3a1a66', '#4d2388', '#6a34b4', '#8f52e0'].map((c) => new Color(c))
 const SOUL = [new Color('#e6fff8'), new Color('#7dffe0'), new Color('#35d8c0')]
 
@@ -235,31 +244,52 @@ function show(mesh, matrix, flash) {
 }
 
 function draw({ body, scythe, lantern, puffs, circle }, time, dt) {
-  const { there, yaw, flash, slam } = strikePose(dt)
+  const p = strikePose(dt)
+  const { there, flash, back, strike, all, dizzy, rain, sink } = p
   body.visible = scythe.visible = lantern.visible = puffs.visible = circle.visible = there
   if (!there) return
-  const back = Math.max(0, -slam)
-  const strike = Math.max(0, slam)
+  // Towards whoever it strikes at, and right round for a wave.
+  const fly = all ? 0 : Math.max(0, p.far - NEAR) * strike - back * 1.5
+  const spin = all ? strike * Math.PI * 2 : 0
+  const yaw = p.yaw + spin + sink * sink * 22
+  const x = ARENA.x + Math.sin(p.yaw) * fly + p.jolt * 0.16
+  const z = ARENA.z + Math.cos(p.yaw) * fly
+  const low = (1 - p.rise) * -UNDER
+  const size = SIZE * (1 - ease((sink - 0.35) / 0.65) * 0.98)
 
   n = 0
-  _root.compose(_p.set(ARENA.x, 0.1, ARENA.z), _q.setFromEuler(_e.set(0, yaw, 0)), _s.setScalar(SIZE))
+  _root.compose(_p.set(x, 0.1, z), _q.setFromEuler(_e.set(0, yaw, 0)), _s.setScalar(SIZE * (0.35 + 0.65 * p.rise) * (1 - ease((sink - 0.6) / 0.4))))
   // Smoke curls out from under the robe and thins as it goes.
   for (let i = 0; i < SMOKE.trails; i += 1) {
     for (let k = 0; k < SMOKE.long; k += 1) {
       const t = (k + ((time * 0.9 + i * 0.37) % 1)) / SMOKE.long
       const a = (i / SMOKE.trails) * Math.PI * 2 + t * 1.5 + time * 0.12
-      const r = 1.2 + t * 4.6
-      const size = 1.15 * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI) ** 0.8 + 0.05
-      puff(puffs, Math.sin(a) * r, 0.35 + size * 0.35 + Math.sin(time * 1.6 + i + t * 5) * 0.12, Math.cos(a) * r, size, size * 0.62, SMOKES[Math.min(3, Math.floor(t * 4))])
+      const r = 1.2 + t * (4.6 + all * strike * 3)
+      const wide = 1.15 * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI) ** 0.8 + 0.05
+      puff(puffs, Math.sin(a) * r, 0.35 + wide * 0.35 + Math.sin(time * 1.6 + i + t * 5) * 0.12, Math.cos(a) * r, wide, wide * 0.62, SMOKES[Math.min(3, Math.floor(t * 4))])
     }
   }
-  // Souls go round it, each with a tail.
+  // Souls go round it, each with a tail: closer and higher as it gathers them to throw.
   for (let i = 0; i < SOULS.count; i += 1) {
     for (let k = 0; k < SOULS.long; k += 1) {
-      const a = time * 0.8 + (i / SOULS.count) * Math.PI * 2 - k * 0.1
-      const r = 5 + Math.sin(time * 0.6 + i * 1.9) * 0.6
-      const size = 0.42 - k * 0.075
-      puff(puffs, Math.sin(a) * r, 4.6 + Math.sin(a * 2 + i * 2.2) * 2.2 + k * 0.05, Math.cos(a) * r, size, size, SOUL[Math.min(2, k)])
+      const a = time * (0.8 + rain * 3) + (i / SOULS.count) * Math.PI * 2 - k * 0.1
+      const r = (5 + Math.sin(time * 0.6 + i * 1.9) * 0.6) * (1 - rain * 0.55)
+      const dot = 0.42 - k * 0.075
+      puff(puffs, Math.sin(a) * r, 4.6 + rain * 6 + Math.sin(a * 2 + i * 2.2) * 2.2 * (1 - rain * 0.7) + k * 0.05, Math.cos(a) * r, dot, dot, SOUL[Math.min(2, k)])
+    }
+  }
+  _root.identity()
+  for (const blast of runtime.blasts) {
+    for (let k = 0; k < THROWN_TAIL && n < MAX; k += 1) {
+      const at = thrown(blast, 9, k * 60)
+      if (at) puff(puffs, at.x, at.y, at.z, 0.85 - k * 0.22, 0.85 - k * 0.22, SOUL[k])
+    }
+  }
+  if (dizzy > 0.05) {
+    for (let i = 0; i < STARS && n < MAX; i += 1) {
+      const a = time * 3.4 + (i / STARS) * Math.PI * 2
+      const dot = (0.34 + 0.1 * Math.sin(time * 9 + i * 2)) * dizzy
+      puff(puffs, ARENA.x + Math.sin(a) * 3.2, 10 + Math.sin(a * 2) * 0.4, ARENA.z + Math.cos(a) * 3.2, dot, dot, STAR)
     }
   }
   puffs.count = n
@@ -267,15 +297,23 @@ function draw({ body, scythe, lantern, puffs, circle }, time, dt) {
 
   // Afloat, leaning back as it draws the scythe and into the blow.
   _root.compose(
-    _p.set(ARENA.x, 0.55 + Math.sin(time * 1.5) * 0.28, ARENA.z),
-    _q.setFromEuler(_e.set(strike * 0.2 - back * 0.1 - flash * 0.05, yaw, Math.sin(time * 0.8) * 0.03, 'YXZ')),
-    _s.setScalar(SIZE),
+    _p.set(x, 0.55 + low + Math.sin(time * 1.5) * 0.28 - dizzy * 0.4 + ease(sink) * 7 + back * 0.8, z),
+    _q.setFromEuler(
+      _e.set(
+        strike * (all ? 0.1 : 0.34) - back * 0.18 - rain * 0.14 + dizzy * (0.28 + Math.sin(time * 1.9) * 0.08) - flash * 0.06,
+        yaw + dizzy * Math.sin(time * 1.4) * 0.35,
+        Math.sin(time * 0.8) * 0.03 + dizzy * Math.sin(time * 2.4) * 0.18,
+        'YXZ',
+      ),
+    ),
+    _s.setScalar(size * (1 + p.jolt * 0.03)),
   )
   _e.order = 'XYZ'
   show(body, _root, flash)
-  // (It holds the scythe in the hand on its right: -x.)
-  hang(scythe, -1, 1.2 + Math.sin(time * 1.5 + 0.6) * 0.04 + back * 0.95 - strike * 0.85, 0.35 - strike * 0.3, -strike * 0.45, flash)
-  hang(lantern, 1, 1.35 + Math.sin(time * 1.1) * 0.08 + back * 0.3, 0.5 + Math.sin(time * 0.9) * 0.05, 0.25, flash)
+  // (It holds the scythe in the hand on its right: -x. For a wave it's held straight out.)
+  const out = all ? back + strike : 0
+  hang(scythe, -1, 1.2 + Math.sin(time * 1.5 + 0.6) * 0.04 + (all ? out * 0.3 : back * 1.15 - strike * 0.95) - dizzy * 0.75, 0.35 + out * 1.0 - (all ? 0 : strike * 0.3), all ? 0 : -strike * 0.45, flash)
+  hang(lantern, 1, 1.35 + Math.sin(time * 1.1) * 0.08 + back * 0.3 + rain * 1.35 - dizzy * 0.9, 0.5 + Math.sin(time * 0.9) * 0.05 + out * 0.8, 0.25, flash)
 }
 
 export function Reaper() {

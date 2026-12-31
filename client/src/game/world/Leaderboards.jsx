@@ -97,8 +97,8 @@ export function Leaderboards() {
     LEADERBOARDS.forEach((b, i) => {
       const left = b.x - (b.face * BOARD.w) / 2
       const right = b.x + (b.face * BOARD.w) / 2
-      const z = b.z + b.face * 0.62
-      const y0 = 1.95
+      const z = b.z + b.face * 0.52
+      const y0 = BOARD.y
       const y1 = y0 + BOARD.h
       const u0 = (i % GRID) / GRID
       const v1 = 1 - Math.floor(i / GRID) / GRID

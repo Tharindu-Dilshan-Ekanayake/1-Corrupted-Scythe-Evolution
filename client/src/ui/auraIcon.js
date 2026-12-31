@@ -5,9 +5,11 @@ import { AURA_LOOKS, SPARK } from '../game/fx/auraLooks'
 const OUT = '#1b1b1f'
 const f = (v) => v.toFixed(1)
 const FEET = 76
+/** How far a tongue bends on its way up. */
+const BEND = 7
 
 /** Flames that fan out from the feet, as one outline: `count` of them, the middle one `tall`. */
-function flames(count, tall, wide, soft) {
+function flames(count, tall, wide) {
   const n = count | 1
   const points = []
   for (let i = 0; i < n; i++) {
@@ -21,10 +23,8 @@ function flames(count, tall, wide, soft) {
   }
   let d = `M${f(50 - 26 * wide)} ${FEET + 6}`
   points.forEach(([tip, dip], i) => {
-    // Fire bends on its way up, splinters are straight.
-    const bend = soft > 0.5 ? 7 : 0
-    d += bend ? `Q${f(tip[0] - bend)} ${f(tip[1] + 18)} ${f(tip[0])} ${f(tip[1])}` : `L${f(tip[0])} ${f(tip[1])}`
-    if (i < points.length - 1) d += bend ? `Q${f(tip[0] + bend)} ${f(tip[1] + 14)} ${f(dip[0])} ${f(dip[1])}` : `L${f(dip[0])} ${f(dip[1])}`
+    d += `Q${f(tip[0] - BEND)} ${f(tip[1] + 18)} ${f(tip[0])} ${f(tip[1])}`
+    if (i < points.length - 1) d += `Q${f(tip[0] + BEND)} ${f(tip[1] + 14)} ${f(dip[0])} ${f(dip[1])}`
   })
   return `${d}L${f(50 + 26 * wide)} ${FEET + 6}z`
 }
@@ -38,9 +38,9 @@ const BIT = {
 }
 
 export function auraSvg(id) {
-  const { line, back, flame, spikes, soft, tall, spark } = AURA_LOOKS[id]
-  const outer = flames(spikes, 70 * tall, 0.92, soft)
-  const inner = flames(Math.max(3, spikes - 3), 44 * tall, 0.8, soft)
+  const { line, back, flame, licks, tall, spark } = AURA_LOOKS[id]
+  const outer = flames(licks + 1, 70 * tall, 0.92)
+  const inner = flames(3, 44 * tall, 0.8)
   const ring = (rx, ry, w, dash = '') => `<ellipse cx="50" cy="${FEET}" rx="${rx}" ry="${ry}" fill="none" stroke="${line}" stroke-width="${w}"${dash && ` stroke-dasharray="${dash}"`}/>`
   const bits = spark ? `<path d="${BITS.map(BIT[spark]).join('')}" fill="${flame[1]}" stroke="${OUT}" stroke-width="5" paint-order="stroke" stroke-linejoin="round"/>` : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><ellipse cx="50" cy="${FEET}" rx="45" ry="19" fill="${back}" stroke="${OUT}" stroke-width="6"/>${ring(42, 17, 2.5)}${ring(36, 13.6, 4, '3 4 6 3')}${ring(29, 10.5, 2.5)}<path d="${outer}" fill="${flame[0]}" stroke="${OUT}" stroke-width="7" paint-order="stroke" stroke-linejoin="round"/><path d="${inner}" fill="${flame[1]}"/><ellipse cx="50" cy="${FEET + 3}" rx="13" ry="5" fill="#ffffff"/>${bits}</svg>`

@@ -2,22 +2,20 @@
  * How fast the game goes: somebody ordinary plays the real rules (shared/logic.js), and this
  * prints when they get what. Run it after changing balance.js: `node scripts/balance-sim.mjs`.
  */
-import { AUTO_MS, CHEST, corruptionAt, EGGS, FOE, GOLDEN_CHANCE, LOOT, OP_AUTO_MS, PRODUCTS, rebirthLevel, SCYTHES, STAGES, TRIPLE_MS, ZONES } from '../shared/balance.js'
+import { CHEST, corruptionAt, EGGS, FOE, GOLDEN_CHANCE, LOOT, PRODUCTS, rebirthLevel, SCYTHES, STAGES, SWING_MS, ZONES } from '../shared/balance.js'
 import { formatNumber } from '../shared/format.js'
 import { addSwings, addWins, applyRebirth, auraPrice, bestGear, bestTeam, buyProduct, buyScythe, buyZone, canRebirth, createProfile, dropItem, hatchEgg, hitDamage, isZoneOpen, levelStatus, padWins, rollAura, swingGain, takeWins } from '../shared/logic.js'
 import { mulberry32 } from '../shared/rng.js'
 
 const PLAYER = {
   /** Seconds to walk through a stage, home again and to a zone, and to a shelf or egg. */
-  stage: 5, home: 6, shop: 10,
+  stage: 5, home: 4, shop: 6,
   /** Foes one swing hits on average, and how much of a fight is swinging. */
   cleave: 1.7, busy: 0.8,
   /** How strong they want to be before they try a stage (1 = the recommended Corruption). */
   brave: 0.7,
   /** Longest a run may be put off by training (s). */
   patience: 240,
-  /** Clicking by hand on top of the auto clicker: swings a second gained. */
-  clicks: 0.6,
   hours: 40,
 }
 
@@ -26,8 +24,16 @@ const p = createProfile('sim', 'Sim')
 let t = 0
 const now = () => t * 1000
 const at = () => `${String(Math.floor(t / 3600)).padStart(2)}h ${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}m`
-const log = (what) => console.log(`${at()}  ${what.padEnd(40)} lv ${String(levelStatus(p).level).padStart(3)}  ${formatNumber(p.corruption)} corruption  ${formatNumber(p.wins)} wins`)
-const pace = () => (p.passes.opAuto ? 1000 / OP_AUTO_MS : 1000 / AUTO_MS + PLAYER.clicks)
+/** Between one thing to look forward to and the next: when, how long it took, and what it was. */
+const gaps = []
+let last = 0
+const log = (what) => {
+  gaps.push([t - last, at(), what])
+  last = t
+  if (!process.env.SHORT) print(what)
+}
+const print = (what) => console.log(`${at()}  ${what.padEnd(40)} lv ${String(levelStatus(p).level).padStart(3)}  ${formatNumber(p.corruption)} corruption  ${formatNumber(p.wins)} wins`)
+const pace = () => 1000 / SWING_MS
 const bestZone = () => {
   let best = -1
   ZONES.forEach((z, i) => isZoneOpen(p, i) && (best < 0 || z.mult > ZONES[best].mult) && (best = i))
@@ -61,7 +67,7 @@ function run() {
     }
   }
   if (!i) return false
-  takeWins(p, i - 1, p.tripleAt <= now(), now())
+  takeWins(p, i - 1, now())
   t += PLAYER.home
   return true
 }
@@ -100,15 +106,17 @@ function shop() {
 train(15, -1)
 while (t < PLAYER.hours * 3600 && p.stats.best < STAGES.length) {
   if (canRebirth(p)) {
-    applyRebirth(p)
+    applyRebirth(p, now())
     log(`rebirth ${p.rebirths} (a swing gives ${formatNumber(swingGain(p, now(), bestZone()))})`)
     t += 3
   }
   // Train a while, up to the next stage if it's near.
   const until = (corruption) => (corruption - p.corruption) / (swingGain(p, now(), bestZone()) * pace())
   const goals = [until(STAGES[p.stats.best].rec * PLAYER.brave), until(corruptionAt(rebirthLevel(p.rebirths)))].filter((s) => s > 0 && s < PLAYER.patience)
-  train(Math.max(20, goals.length ? Math.min(...goals) : TRIPLE_MS / 2000))
+  train(Math.max(20, goals.length ? Math.min(...goals) : 60))
   run()
   shop()
 }
 log('the end')
+const minutes = (s) => (s / 60).toFixed(1)
+console.log(`${p.rebirths} rebirths; the longest waits (minutes): ${gaps.sort((a, b) => b[0] - a[0]).slice(0, 5).map(([s, when, what]) => `${minutes(s)} until "${what}" at ${when.trim()}`).join('; ')}`)

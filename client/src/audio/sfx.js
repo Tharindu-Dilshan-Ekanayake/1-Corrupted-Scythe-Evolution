@@ -301,7 +301,7 @@ export const sfx = {
     if (!ready('levelUp')) return
     ;[523, 659, 784, 1047].forEach((f, i) => tone(f, { type: 'square', at: i * 0.07, duration: 0.14, volume: 0.09 }))
   },
-  /** A scythe through the air, sharper the better it is (`index`, 0-15). Heard all the time, so soft and never twice the same. */
+  /** A scythe through the air, sharper the better it is (`index`, 0-18). Heard all the time, so soft and never twice the same. */
   swing(index = 0) {
     if (!ready('swing', 90)) return
     const up = (0.9 + Math.random() * 0.25) * (1 + index * 0.02)
@@ -356,7 +356,7 @@ export const sfx = {
     noise({ duration: 0.5, volume: 0.09, from: 300, to: 2400, q: 0.6 })
     ;[523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, { type: 'triangle', at: i * 0.075, duration: 0.24, volume: 0.12, echo: true }))
   },
-  /** A bell, a long way off: the room's boss is here, or a duel begins. */
+  /** A bell, a long way off: the room's boss is here. */
   boss() {
     if (!ready('boss', 800)) return
     for (let i = 0; i < 2; i += 1) {
@@ -370,6 +370,25 @@ export const sfx = {
     if (!ready('blast', 200)) return
     tone(260, { type: 'triangle', duration: 0.35, volume: 0.2, slideTo: 60, attack: 0.004 })
     noise({ duration: 0.45, volume: 0.18, from: 2400, to: 240, q: 0.6 })
+  },
+  /** The boss draws back: something's coming. */
+  windUp() {
+    if (ready('windUp', 400)) tone(196, { type: 'triangle', duration: 0.5, volume: 0.09, slideTo: 392, attack: 0.12 })
+  },
+  /** A wave let go over the ground. */
+  wave() {
+    if (!ready('wave', 300)) return
+    noise({ duration: 1.3, volume: 0.15, from: 300, to: 1700, q: 0.5 })
+    tone(130, { type: 'triangle', duration: 0.5, volume: 0.16, slideTo: 70, attack: 0.01 })
+  },
+  /** One of many falling. */
+  drop() {
+    if (ready('drop', 70)) tone(420 + Math.random() * 160, { type: 'triangle', duration: 0.14, volume: 0.1, slideTo: 150 })
+  },
+  /** It sees stars. */
+  dizzy() {
+    if (!ready('dizzy', 800)) return
+    ;[1568, 1319, 1568, 1319, 1760].forEach((f, i) => bell(f, { at: i * 0.13, volume: 0.06, decay: 0.25 }))
   },
   portal() {
     if (!ready('portal', 300)) return

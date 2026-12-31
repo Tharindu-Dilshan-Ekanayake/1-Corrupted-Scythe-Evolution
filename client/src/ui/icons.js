@@ -70,7 +70,6 @@ const damage = svg(`${part('M50 4l10 22 22-10-8 24 24 8-22 12 14 22-26-4-4 20-14
 const speed = svg(`${part('M20 60c0-8 6-10 12-10l22-22 24 10-8 22 14 4c8 2 10 14 6 22H28c-6 0-8-6-8-26z', '#ff3a4a')}${part('M18 78h74v10H24c-4 0-6-4-6-10z', '#ffffff')}${line('M46 40l10 6M54 32l10 6', 5, '#ffffff')}${line('M2 46h16M4 62h10M0 76h12', 6, '#ffffff')}`)
 const luck = svg(`<g fill="#3fd84a" stroke="${OUT}" stroke-width="5" stroke-linejoin="round"><path d="M50 48C30 44 26 14 42 12c6 0 8 4 8 8 0-4 2-8 8-8 16 2 12 32-8 36z"/><path d="M50 48C30 44 26 14 42 12c6 0 8 4 8 8 0-4 2-8 8-8 16 2 12 32-8 36z" transform="rotate(90 50 48)"/><path d="M50 48C30 44 26 14 42 12c6 0 8 4 8 8 0-4 2-8 8-8 16 2 12 32-8 36z" transform="rotate(180 50 48)"/><path d="M50 48C30 44 26 14 42 12c6 0 8 4 8 8 0-4 2-8 8-8 16 2 12 32-8 36z" transform="rotate(270 50 48)"/></g>${line('M54 52c8 14 14 22 22 42', 7, '#1f8a2e')}`)
 /** Swinging by itself: a pointer, clicking. */
-const auto = svg(`${line('M22 34L8 28M34 20L30 6M52 24l8-12', 14)}${line('M22 34L8 28M34 20L30 6M52 24l8-12', 5, '#ffe45c')}${part('M34 32l54 26-22 8 14 20-12 8-14-20-16 16z', '#ffffff', 6)}`)
 const heart = svg(`${part('M50 90C20 68 6 50 8 32c2-20 30-26 42-4 12-22 40-16 42 4 2 18-12 36-42 58z', '#ff3a5a', 6)}${line('M22 38c0-8 6-13 13-13', 6, '#ffb0c0')}`)
 const skull = svg(`${part('M50 6c26 0 42 16 42 38 0 14-6 22-16 26v16H24V70C14 66 8 58 8 44 8 22 24 6 50 6z', '#f6f2e6', 6)}<g fill="${OUT}"><circle cx="32" cy="46" r="11"/><circle cx="68" cy="46" r="11"/><path d="M50 56l7 12H43z"/></g>${line('M38 78v8M50 78v8M62 78v8', 5)}`)
 /** The room's boss: the reaper's hood and its red eyes. */
@@ -79,6 +78,12 @@ const chest = svg(`${part('M10 48h80v42H10z', '#a8642c', 6)}${part('M10 48c0-24 
 /** The bag of what they drop. */
 const items = svg(`${rope('M34 26c0-20 32-20 32 0', '#8a4a24', 6)}${part('M16 34c0-8 6-12 14-12h40c8 0 14 4 14 12l6 46c0 8-4 12-12 12H22c-8 0-12-4-12-12z', '#2a9c8c', 6)}${part('M14 40h72l2 16H12z', '#8a4a24')}${part('M40 42h20v24H40z', '#ffd23a')}${line('M50 50v8', 6)}`)
 const auras = auraSvg('crimson')
+/** Two friends, side by side. */
+const friends = svg(`${part('M8 92c0-26 10-36 24-36s24 10 24 36z', '#3f86ee', 6)}<circle cx="32" cy="34" r="18" fill="#ffd9a8" stroke="${OUT}" stroke-width="6"/>${part('M46 92c0-28 10-38 24-38s24 10 24 38z', '#6fd62a', 6)}<circle cx="70" cy="30" r="19" fill="#ffe6c0" stroke="${OUT}" stroke-width="6"/><g fill="${OUT}"><circle cx="26" cy="34" r="3.4"/><circle cx="38" cy="34" r="3.4"/><circle cx="64" cy="30" r="3.4"/><circle cx="77" cy="30" r="3.4"/></g>${line('M27 42q5 4 10 0M65 39q6 5 12 0', 3.5)}`)
+/** The Rift: a crack of light in a dark stone. */
+const rift = svg(`${part('M50 4l34 16 10 32-18 34-30 10-30-12L6 50l12-32z', '#2c1668', 6)}${part('M54 14L36 40l12 8-16 38 34-44-14-8 14-22z', '#7dffd0', 5)}${line('M20 34l10 6M80 62l-12-6', 5, '#ff7af0')}`)
+/** Two blades crossed. */
+const battle = svg(`${part('M8 6l18 4 46 50-10 10L12 24z', '#e4ecf8')}${part('M92 6l-18 4-46 50 10 10 50-46z', '#ffffff')}${line('M58 76l20-20M42 76L22 56', 12)}${line('M58 76l20-20M42 76L22 56', 5, '#ffc62a')}${rope('M72 70l18 20', '#a3223f', 9)}${rope('M28 70L10 90', '#2f6fd8', 9)}`)
 /** On through the wall. */
 const skip = svg(part('M8 16l36 34L8 84zM46 16l36 34-36 34zM82 14h12v72H82z', '#ffffff', 6))
 /** Out of the arena or the stage: a house. */
@@ -98,6 +103,9 @@ const ITEM_SVGS = {
   helm: svg(`${part('M50 2l8 16H42z', '#ffd23a')}${part('M50 14c26 0 36 16 36 40v34H60V62H40v26H14V54c0-24 10-40 36-40z', '#c4182e', 6)}${part('M28 46h44v12H28z', OUT, 3)}${line('M50 20v20', 6, '#ffd23a')}`),
   heart: svg(`${part('M50 92C20 70 4 50 8 30c4-20 30-24 42-4 12-20 38-16 42 4 4 20-12 40-42 62z', '#5a22d8', 6)}${part('M50 34l8 16 14 2-12 10 4 16-14-10-14 10 4-16-12-10 14-2z', '#ff4fe8', 4)}`),
   crown: svg(`${part('M8 30l22 20L50 12l20 38 22-20-8 52H16z', '#ffc62a', 6)}<circle cx="50" cy="66" r="9" fill="#ff2fd0" stroke="${OUT}" stroke-width="4"/><circle cx="28" cy="68" r="6" fill="#5cffe0" stroke="${OUT}" stroke-width="4"/><circle cx="72" cy="68" r="6" fill="#5cffe0" stroke="${OUT}" stroke-width="4"/>`),
+  feather: svg(`${part('M82 6C50 8 22 30 20 66l-8 24 8 4 9-20c34 0 54-24 53-68z', '#2c2440', 6)}${line('M24 78C32 52 48 34 70 20', 5, '#b98cff')}${line('M40 54l-14-4M52 40l-14-8M38 62l18 6M52 48l18 4', 4, '#6a5a9c')}`),
+  halo: svg(`<path d="M50 20c26 0 42 12 42 28S76 78 58 80l4-14c10-2 16-8 16-16 0-10-12-16-28-16S22 40 22 50c0 6 4 12 12 14l-8 12C14 70 8 60 8 48c0-16 16-28 42-28z" fill="#ffd84a" stroke="${OUT}" stroke-width="6" stroke-linejoin="round"/>${line('M22 40c6-8 16-11 26-11', 5, '#fff7c4')}${part('M40 74l8-8 4 12-8 8z', '#ffd84a')}`),
+  sun: svg(`${part('M50 2l9 18 18-10-1 21 21 1-11 18 11 18-21 1 1 21-18-10-9 18-9-18-18 10 1-21-21-1 11-18L3 32l21-1-1-21 18 10z', '#ffb02e', 6)}${part('M50 74C32 62 26 52 28 42c2-11 17-13 22-2 5-11 20-9 22 2 2 10-4 20-22 32z', '#ff4f6a', 5)}${line('M36 44c0-4 2-6 6-6', 4, '#ffd0d8')}`),
 }
 const itemUnknown = svg(`${part('M16 16h68v68H16z', '#3b4258', 6)}${line('M38 42c0-16 25-16 25 0 0 10-12 9-12 19M51 73v1', 9, '#9aa6c8')}`)
 
@@ -259,7 +267,7 @@ const EMOTE_SVGS = {
 /** Icons that come in sets: `<set>:<id>`. */
 const SETS = { scythe: scytheSvg, egg: eggSvg, pet: petSvg, item: (id) => ITEM_SVGS[id], aura: auraSvg, emote: (id) => EMOTE_SVGS[id] }
 
-export const ICON_SVGS = { trophy, wins: trophy, corruption, scythes, damage, speed, luck, auto, heart, skull, boss, chest, items, itemUnknown, auras, skip, home, egg: eggSvg('shadow'), pets, petUnknown, bolt, shop, calendar, gift, lock, settings, close, arrowDown, check, sound, soundOff, quest, flag }
+export const ICON_SVGS = { friends, rift, battle, trophy, wins: trophy, corruption, scythes, damage, speed, luck, heart, skull, boss, chest, items, itemUnknown, auras, skip, home, egg: eggSvg('shadow'), pets, petUnknown, bolt, shop, calendar, gift, lock, settings, close, arrowDown, check, sound, soundOff, quest, flag }
 
 const urlCache = new Map()
 

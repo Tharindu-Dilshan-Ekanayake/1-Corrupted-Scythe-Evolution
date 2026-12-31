@@ -3,7 +3,6 @@ import {
   AURA_PRICE,
   auraById,
   AURAS,
-  AUTO_MS,
   AWAY,
   BOOSTS,
   corruptionAt,
@@ -29,15 +28,17 @@ import {
   petById,
   PLAYTIME_REWARDS,
   PRODUCTS,
+  REBIRTH_PRIZE,
   rebirthLevel,
   rebirthMultiplier,
+  rebirthWins,
   REVIVE,
+  RIFT,
   SCYTHE_INDEX,
   scytheById,
   SCYTHES,
   STAGES,
-  TRIPLE,
-  TRIPLE_MS,
+  SWING_MS,
   TUTORIAL,
   WALK_SPEED,
   ZONES,
@@ -82,15 +83,13 @@ export function createProfile(id, name) {
     passes: {},
     /** When each boost runs out (ms since 1970). */
     boosts: { corruption: 0, wins: 0, damage: 0 },
-    /** When the purple pads have charged up again. */
-    tripleAt: 0,
     /** Daily rewards: how many days in a row were claimed, and the last day it was. */
     daily: { streak: 0, day: -1 },
     /** Today's quests and how far along they are (quests.js). */
     quests: noQuests(),
     tutorialStep: 0,
-    /** `best` is how many stages you've got through at most. */
-    stats: { totalWins: 0, playtime: 0, best: 0, swings: 0, kills: 0, bosses: 0, clears: 0, hatched: 0, rolls: 0, duels: 0 },
+    /** `best` is how many stages you've got through at most, `depth` how deep in the Rift; `battles` won against friends. */
+    stats: { totalWins: 0, playtime: 0, best: 0, depth: 0, battles: 0, swings: 0, kills: 0, bosses: 0, clears: 0, hatched: 0, rolls: 0 },
     lastSeen: 0,
   }
 }
@@ -100,11 +99,39 @@ const counts = (raw, index) => Object.fromEntries(Object.entries(raw && typeof r
 const some = (raw, ids) => ids.filter((id) => Array.isArray(raw) && raw.includes(id))
 const unique = (raw, has, most) => [...new Set(Array.isArray(raw) ? raw : [])].filter((k) => typeof k === 'string' && has[k]).slice(0, most)
 
+/**
+ * What's in a save that this version doesn't know (a server a version behind, while a new one is rolled out):
+ * put by, and given back by the version that knows it. Undefined if there's nothing.
+ */
+function putBy(raw) {
+  const out = {}
+  const odd = (id) => typeof id === 'string' && id.length <= 24
+  for (const [key, known] of [['scythes', SCYTHES], ['auras', AURAS], ['zones', ZONES]]) {
+    const ids = [raw[key], raw.later?.[key]].flatMap((list) => (Array.isArray(list) ? list : [])).filter((id) => odd(id) && !known.some((k) => k.id === id))
+    if (ids.length) out[key] = [...new Set(ids)].slice(0, 40)
+  }
+  for (const [key, index] of [['pets', PET_INDEX], ['items', ITEM_INDEX]]) {
+    const some = Object.entries({ ...raw.later?.[key], ...raw[key] }).filter(([id, n]) => odd(id) && !Object.hasOwn(index, id) && whole(n) > 0)
+    if (some.length) out[key] = Object.fromEntries(some.slice(0, 40).map(([id, n]) => [id, whole(n)]))
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+/** `raw` with what was put by back in its place, for what this version knows. */
+function withLater(raw) {
+  const { later } = raw
+  if (!later || typeof later !== 'object') return raw
+  const list = (key) => [raw[key], later[key]].flatMap((l) => (Array.isArray(l) ? l : []))
+  return { ...raw, scythes: list('scythes'), auras: list('auras'), zones: list('zones'), pets: { ...later.pets, ...raw.pets }, items: { ...later.items, ...raw.items } }
+}
+
 /** Fills in anything missing from a partial save. Never throws. */
-export function normalizeProfile(raw, id, name) {
+export function normalizeProfile(save, id, name) {
   const base = createProfile(id, name)
   // (The saves of the older games this one grew out of have no `game` in them: nothing fits.)
-  if (!raw || typeof raw !== 'object' || raw.v !== PROFILE_VERSION || raw.game !== base.game) return base
+  // (Never by its version: what fits is taken over, or going back a version would empty every save.)
+  if (!save || typeof save !== 'object' || save.game !== base.game) return base
+  const raw = withLater(save)
   const p = { ...base, id, name: name || raw.name || base.name }
   p.corruption = whole(raw.corruption)
   p.wins = whole(raw.wins)
@@ -120,13 +147,15 @@ export function normalizeProfile(raw, id, name) {
   p.zones = some(raw.zones, ZONES.filter((z) => z.price).map((z) => z.id))
   p.passes = Object.fromEntries(PASSES.filter((pass) => raw.passes?.[pass] === true).map((pass) => [pass, true]))
   p.boosts = Object.fromEntries(BOOSTS.map((b) => [b, whole(raw.boosts?.[b])]))
-  p.tripleAt = whole(raw.tripleAt)
   p.daily = { streak: whole(raw.daily?.streak), day: Number.isInteger(raw.daily?.day) ? raw.daily.day : -1 }
   p.quests = cleanQuests(raw.quests)
   p.stats = Object.fromEntries(Object.keys(base.stats).map((k) => [k, Math.max(0, Number(raw.stats?.[k]) || 0)]))
   p.stats.best = Math.min(STAGES.length, Math.floor(p.stats.best))
+  p.stats.depth = Math.floor(p.stats.depth)
   p.tutorialStep = p.rebirths > 0 ? TUTORIAL.length : Math.min(TUTORIAL.length, whole(raw.tutorialStep))
   p.lastSeen = whole(raw.lastSeen)
+  const later = putBy(raw)
+  if (later) p.later = later
   return p
 }
 
@@ -149,13 +178,14 @@ export function levelStatus({ corruption }) {
 export const rebirthShare = (profile) => Math.min(1, profile.corruption / corruptionAt(rebirthLevel(profile.rebirths)))
 export const canRebirth = (profile) => profile.corruption >= corruptionAt(rebirthLevel(profile.rebirths))
 
-/** Back to level 1 and no Corruption, for a bigger multiplier forever. */
-export function applyRebirth(profile) {
+/** Back to level 1 and no Corruption, for more Corruption and Wins forever; and now and then a present. */
+export function applyRebirth(profile, now = 0) {
   if (!canRebirth(profile)) return { ok: false, error: 'Level too low' }
   profile.rebirths += 1
   profile.corruption = 0
   const zone = ZONES.find((z) => z.rebirths === profile.rebirths)
-  return { ok: true, rebirths: profile.rebirths, multiplier: rebirthMultiplier(profile.rebirths), zone: zone ? zone.name : null }
+  const prize = profile.rebirths % REBIRTH_PRIZE.every === 0 ? applyGrant(profile, REBIRTH_PRIZE.grant, now).label : null
+  return { ok: true, rebirths: profile.rebirths, multiplier: rebirthMultiplier(profile.rebirths), zone: zone ? zone.name : null, prize }
 }
 
 // --- What you have on you -------------------------------------------------------------
@@ -180,6 +210,9 @@ export const luckOf = (profile) => (profile.passes.luck ? 2 : 1) * knob('luck')
 
 export const isZoneOpen = (profile, i) => Boolean(ZONES[i]) && (ZONES[i].price ? profile.zones.includes(ZONES[i].id) : profile.rebirths >= ZONES[i].rebirths)
 
+/** What the deepest you've been in the Rift does for every swing. */
+export const riftPower = (profile) => 1 + profile.stats.depth * RIFT.power
+
 /** Corruption one swing gives with scythe `id`, `zone` being the training zone you're in (-1 = none), before any event. */
 export function swingGain(profile, now, zone = -1, id = profile.scythe) {
   const aura = auraById(profile.aura)
@@ -189,6 +222,7 @@ export function swingGain(profile, now, zone = -1, id = profile.scythe) {
     (1 + teamBonus(profile)) *
     (1 + gearBonus(profile, 'corruption')) *
     (aura ? aura.mult : 1) *
+    riftPower(profile) *
     doubled(profile, 'corruptionX2', 'corruption', now)
   return Math.max(1, Math.round(scytheById(id).add * mult))
 }
@@ -239,16 +273,14 @@ export function addWins(profile, amount) {
 }
 
 /** What the pad for stage `i` pays you now. */
-export const padWins = (profile, i, now, triple = false) =>
-  earned('wins', Math.round(STAGES[i].wins * (triple ? TRIPLE : 1) * (1 + gearBonus(profile, 'wins')) * doubled(profile, 'winsX2', 'wins', now)))
+export const padWins = (profile, i, now) =>
+  earned('wins', Math.round(STAGES[i].wins * rebirthWins(profile.rebirths) * (1 + gearBonus(profile, 'wins')) * doubled(profile, 'winsX2', 'wins', now)))
 
-/** Takes the Wins for stage `i`. The purple pad charges for a while after it has paid. */
-export function takeWins(profile, i, triple, now) {
-  if (triple && profile.tripleAt > now) return { ok: false, error: 'Still charging' }
-  const wins = padWins(profile, i, now, triple)
+/** Takes the Wins for stage `i`. */
+export function takeWins(profile, i, now) {
+  const wins = padWins(profile, i, now)
   addWins(profile, wins)
-  if (triple) profile.tripleAt = now + TRIPLE_MS
-  return { ok: true, stage: i, wins, triple }
+  return { stage: i, wins }
 }
 
 /** What a present of `{ wins, stages }` comes to for you: see balance.js, Rewards. */
@@ -420,7 +452,7 @@ export function claimAway(profile, now) {
   if (!profile.lastSeen || ms < AWAY.least || !guideDone(profile)) return null
   profile.lastSeen = now
   // (At Infinity no boost is running any more.)
-  const { gain, from, level } = addSwings(profile, (ms / AUTO_MS) * AWAY.share, Infinity)
+  const { gain, from, level } = addSwings(profile, (ms / SWING_MS) * AWAY.share, Infinity)
   return { ms, gain, from, to: level }
 }
 

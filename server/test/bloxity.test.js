@@ -84,14 +84,19 @@ test('guests: their own guest id, anything else made into one when hosted', asyn
   assert.equal(asGuestId('x'.repeat(200)).length, 80)
 })
 
-test('Boxity down: the player still gets in, as an unverified guest', async () => {
+test('Boxity down: whoever it vouched for before gets in as themselves; anybody else tries again, never into an empty game', async () => {
   const down = fakeFetch(() => {
     throw new Error('ECONNREFUSED')
   })
   const failing = fakeFetch(() => ({ status: 503, body: null }))
   for (const fetchImpl of [down, failing]) {
-    const id = await resolveIdentity({ playerId: 'acc1', token: 'tok' }, { fetchImpl, settings: hosted })
-    assert.deepEqual(id, { playerId: 'guest-acc1', verified: false, carriedFrom: [] })
+    const yes = fakeFetch(() => ({ body: { valid: true, user: { _id: 'acc5', displayName: 'Five' } } }))
+    await resolveIdentity({ playerId: 'acc5', token: 'five' }, { fetchImpl: yes, settings: hosted })
+    const id = await resolveIdentity({ playerId: 'acc5', token: 'five' }, { fetchImpl, settings: hosted })
+    assert.deepEqual(id, { playerId: 'acc5', verified: true, name: 'Five', carriedFrom: [] })
+    await assert.rejects(resolveIdentity({ playerId: 'acc1', token: 'never seen' }, { fetchImpl, settings: hosted }), /try again/)
+    // (Guests need no word from Boxity.)
+    assert.equal((await resolveIdentity({ playerId: 'guest-1' }, { fetchImpl, settings: hosted })).playerId, 'guest-1')
   }
 })
 

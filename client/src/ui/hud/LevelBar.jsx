@@ -1,17 +1,15 @@
-import { BOOSTS, PRODUCTS, ZONES } from '@shared/balance'
-import { formatClock, formatFull, formatNumber } from '@shared/format'
+import { BOOSTS, rebirthMultiplier, ZONES } from '@shared/balance'
+import { formatClock, formatFull, formatMultiplier, formatNumber } from '@shared/format'
 import { canRebirth, isZoneOpen, levelStatus } from '@shared/logic'
 
-import { sfx } from '../../audio/sfx'
-import { actions } from '../../net/actions'
-import { guideOver, useGame } from '../../store/game'
+import { useGame } from '../../store/game'
 import Icon from '../Icon'
 import StrokeText from '../StrokeText'
 import useNow from '../useNow'
 import { useTouch } from '../useTouch'
-import { Bar, Cost } from './parts'
+import { Bar } from './parts'
 import { SpecialButton } from './SpecialButton'
-import { BAR, brick, COLORS, GRADIENTS, line, PLATE, u } from './style'
+import { BAR, COLORS, GRADIENTS, line, PLATE, u } from './style'
 
 /** The boosts running, and for how much longer; and the training zone you're swinging in. */
 function Boosts() {
@@ -57,63 +55,28 @@ function LevelUp() {
   )
 }
 
-/** An auto clicker: on, off, or for sale. */
-function Auto({ kind, label, face, sku }) {
-  const on = useGame((s) => s.auto === kind)
-  const toggle = useGame((s) => s.toggleAuto)
-  const owned = useGame((s) => !sku || Boolean(s.profile.passes[PRODUCTS[sku].grant.pass]))
-  const act = () => {
-    if (!owned) return actions.buy(sku)
-    sfx.click()
-    toggle(kind)
-  }
-  return (
-    <button type="button" aria-label={`${label} ${on ? 'on' : 'off'}`} aria-pressed={on} onClick={act} className="pp-btn pp-chunky pointer-events-auto relative flex items-center justify-center" style={{ width: `max(${u(196)}, 72px)`, height: `max(${u(76)}, 34px)`, gap: u(4), ...brick(on ? COLORS.green : face), border: line(4), borderRadius: u(10) }}>
-      <span className="flex flex-col items-center" style={{ fontSize: `max(${u(25)}, 10px)`, lineHeight: 1.1, gap: u(2) }}>
-        <StrokeText stroke="0.22em">{label}</StrokeText>
-        {owned ? <StrokeText stroke="0.22em">Clicker</StrokeText> : <Cost amount={PRODUCTS[sku].price} size={27} />}
-      </span>
-      <Icon name="auto" size={`max(${u(52)}, 22px)`} />
-      {owned && (
-        <span className="absolute" style={{ left: u(-10), top: u(-14), fontSize: `max(${u(26)}, 11px)`, lineHeight: 1, transform: 'rotate(-10deg)' }}>
-          <StrokeText stroke="0.24em" fill={on ? '#eaffd0' : '#ff5a86'}>
-            {on ? 'ON' : 'OFF'}
-          </StrokeText>
-        </span>
-      )}
-    </button>
-  )
-}
-
-/** Your Corruption, and the auto clickers. */
-function Row() {
+/** Your Corruption. */
+function Corruption() {
   const corruption = useGame((s) => s.profile.corruption)
-  const auto = useGame((s) => guideOver(s) || s.profile.tutorialStep > 0)
-  const over = useGame(guideOver)
   return (
-    <div className="flex w-full items-end justify-between" style={{ gap: u(10), paddingLeft: u(64) }}>
-      <span className="flex min-w-0 items-center" style={{ gap: u(8), padding: `${u(6)} ${u(18)} ${u(6)} ${u(8)}`, background: PLATE, borderRadius: u(10), fontSize: `max(${u(32)}, 12px)`, lineHeight: 1.1 }}>
-        <Icon name="corruption" size="1.2em" />
-        <StrokeText stroke="0.2em">{formatNumber(corruption)} Corruption</StrokeText>
-      </span>
-      <span className="flex" style={{ gap: u(10) }}>
-        {auto && <Auto kind={1} label="Free Auto" face={COLORS.cyan} />}
-        {over && <Auto kind={2} label="OP Auto" face={COLORS.orange} sku="op_auto" />}
-      </span>
-    </div>
+    <span className="flex items-center self-start" style={{ marginLeft: u(64), gap: u(8), padding: `${u(6)} ${u(18)} ${u(6)} ${u(8)}`, background: PLATE, borderRadius: u(10), fontSize: `max(${u(32)}, 12px)`, lineHeight: 1.1 }}>
+      <Icon name="corruption" size="1.2em" />
+      <StrokeText stroke="0.2em">{formatNumber(corruption)} Corruption</StrokeText>
+    </span>
   )
 }
 
 function Level() {
   const corruption = useGame((s) => s.profile.corruption)
   const full = useGame((s) => canRebirth(s.profile))
+  const next = useGame((s) => rebirthMultiplier(s.profile.rebirths + 1))
   const scythe = useGame((s) => s.profile.scythe)
   const openPanel = useGame((s) => s.openPanel)
   const { level, xp, need } = levelStatus({ corruption })
   return (
     <button
       type="button"
-      aria-label={full ? 'Rebirth to level up!' : `Level ${level}`}
+      aria-label={full ? 'Rebirth now' : `Level ${level}`}
       disabled={!full}
       onClick={() => openPanel('rebirth')}
       className={`relative block w-full p-0 ${full ? 'pp-btn pointer-events-auto' : ''}`}
@@ -121,7 +84,7 @@ function Level() {
     >
       <span className="absolute inset-0 block origin-left" style={{ transform: `scaleX(${full ? 1 : Math.min(1, xp / need)})`, transition: 'transform 0.2s ease-out', background: full ? COLORS.yellow : COLORS.gold, borderRadius: u(5) }} />
       <span className={`absolute inset-0 flex items-center ${full ? 'justify-center' : 'justify-between'}`} style={{ padding: `0 ${u(18)} 0 ${u(72)}`, fontSize: u(38), lineHeight: 1 }}>
-        <StrokeText stroke={u(8)}>{full ? 'Rebirth to level up!' : `Level ${level}`}</StrokeText>
+        <StrokeText stroke={u(8)}>{full ? `Rebirth now for ${formatMultiplier(next)}!` : `Level ${level}`}</StrokeText>
         {!full && (
           <StrokeText stroke={u(8)}>
             {formatFull(xp)} / {formatFull(need)}
@@ -155,7 +118,7 @@ export function LevelBar() {
         <LevelUp />
         <Boosts />
         <Health />
-        <Row />
+        <Corruption />
         <Level />
         {!touch && <SpecialButton className="hud-special absolute" />}
       </div>

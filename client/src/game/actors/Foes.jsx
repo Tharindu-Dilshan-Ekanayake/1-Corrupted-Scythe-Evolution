@@ -15,12 +15,12 @@ import { foeGeometry } from './foeLooks'
 import { bossLook, lookOf, LOOKS } from './people'
 
 /**
- * Those who stand in your way (fight.js): a draw call for the stage's foes, one for its golden
+ * Those who stand in your way (fight.js): a draw call for the foes of the stage or the Rift, one for its golden
  * ones and one for its boss, each only while there are any. Their arms and legs turn in the
  * vertex shader the pets have too.
  */
 
-const MOST = 6
+const MOST = 9
 
 const _m = new Matrix4()
 const _q = new Quaternion()
@@ -103,10 +103,11 @@ const sample = () => foeGeometry('thug')
 
 export function Foes() {
   const stage = useGame((s) => Math.min(s.fight.open, STAGES.length - 1))
+  const rift = useGame((s) => s.rift)
   const compiled = useCompiled(sample)
   useFrame((_, dt) => frame(Math.min(dt, 0.05)))
   if (!compiled) return null
-  const { kind, boss } = STAGES[stage]
+  const { kind, boss } = rift ?? STAGES[stage]
   const big = boss && (bossLook(boss) ?? kind)
   return (
     <>

@@ -67,6 +67,7 @@ export function createLocalServer({ id, name, onEvent }) {
 
   session.sendProfile()
   onEvent('boss', arena.bossNews(startedAt))
+  onEvent('friends', arena.friendsNews())
   // From a room that was lost, wherever you were in it: start at home.
   session.goHome('home')
   session.welcome(startedAt)

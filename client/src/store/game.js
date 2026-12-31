@@ -49,8 +49,10 @@ export const useGame = create((set) => ({
   /** What a Boxity event may change (shared/knobs.js), as it is now. */
   knobs: knobValues(),
 
-  /** Where you are: at which scythe, egg or training pen, in which stage (-1 = none), in the duel ring or the arena. */
-  zone: { stand: -1, egg: -1, pen: -1, stage: -1, ring: false, arena: false },
+  /** Where you are: at which scythe, egg or training pen, in which stage (-1 = none), at the friends' portal, or `away`: 'arena', 'rift' or 'battle' ('' = in none). */
+  /** Where the server last put you, { x, z }: what's there has to be there at once (world/Stages.jsx). */
+  landed: null,
+  zone: { stand: -1, egg: -1, pen: -1, stage: -1, friends: false, away: '' },
   /** Stages cleared, foes left in the one you're at (-1: nobody to fight), and its boss. */
   fight: { open: 0, left: -1, boss: null },
   health: { hp: 100, max: 100 },
@@ -58,12 +60,16 @@ export const useGame = create((set) => ({
   down: null,
   /** The room's boss: { up, kind, hp, max, at }, `at` when it comes or goes (Date.now()). */
   boss: null,
-  /** Two in the ring: { phase, a, b, hp, at, winner }, and which of them you are. */
-  duel: null,
-  /** Your own id in the room, as duels name it. */
-  me: 'me',
-  /** Swinging by itself: 0 off, 1 the free one, 2 the OP one. */
-  auto: 0,
+  /** Its last move (shared/boss.js): { act, at, id }, `at` when it lands, or for 'dizzy' when that's over (Date.now()). */
+  bossAct: null,
+  /** Who is with friends now: how many in the Rift and how deep, how many in the battle. */
+  friends: { rift: 0, depth: 0, battle: 0 },
+  /** The Rift you're in: { depth, kind, boss, at }, `at` when they come (Date.now()), 0 once they're there. */
+  rift: null,
+  /** The battle you're in: { phase, at, you, list: [{ id, score, share, down }] }. */
+  battle: null,
+  /** Knocked out in it, up again in a moment: { by }. */
+  ko: null,
 
   /** Which modal panel is open: 'rebirth' | 'daily' | 'gifts' | 'store' | ... */
   panel: null,
@@ -92,15 +98,18 @@ export const useGame = create((set) => ({
   setProfile: (profile, session) => set((s) => ({ profile, session: session || s.session, profileLoaded: true })),
   patchProfile: (patch) => set((s) => ({ profile: { ...s.profile, ...patch } })),
   setNet: (patch) => set((s) => ({ net: { ...s.net, ...patch } })),
-  setMe: (me) => set({ me }),
   setKnobs: (knobs) => set({ knobs }),
   setZone: (zone) => set({ zone }),
+  setLanded: (landed) => set({ landed }),
   setFight: (fight) => set({ fight }),
   setHealth: (health) => set({ health }),
   setDown: (down) => set({ down }),
   setBoss: (boss) => set({ boss }),
-  setDuel: (duel) => set({ duel }),
-  toggleAuto: (kind) => set((s) => ({ auto: s.auto === kind ? 0 : kind })),
+  setBossAct: (bossAct) => set({ bossAct }),
+  setFriends: (friends) => set({ friends }),
+  setRift: (rift) => set({ rift }),
+  setBattle: (battle) => set({ battle }),
+  setKo: (ko) => set({ ko }),
   setPlayable: () => set({ playable: true }),
   setArrived: (arrived) => set({ arrived }),
   setLeaderboards: (leaderboards) => set({ leaderboards }),

@@ -42,6 +42,9 @@ export const actions = {
   rebirth: () => send('rebirth'),
   /** To the room's boss, from wherever you are. */
   boss: () => send('boss'),
+  /** Into the Rift, side by side with whoever is there; and into the fight against each other. */
+  rift: () => send('rift'),
+  battle: () => send('battle'),
   claimDaily: () => send('claimDaily'),
   claimPlaytime: (index) => send('claimPlaytime', { index }),
   /** Collects today's quest `index`, or the bonus after the last. */

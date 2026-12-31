@@ -121,7 +121,7 @@ test('rewards earned in play multiply; things bought do not', () => {
   assert.equal(earned('wins', 3), 5)
   assert.equal(earned('wins', 0), 0)
   assert.equal(addSwings(p, 1, NOW).gain, 2)
-  assert.equal(takeWins(p, 2, false, NOW).wins, 15)
+  assert.equal(takeWins(p, 2, NOW).wins, 15)
   assert.equal(luckOf(p), 3)
   setKnobs({ winsMultiplier: 3 })
   assert.equal(winsOf(p, { wins: 5 }), 15)

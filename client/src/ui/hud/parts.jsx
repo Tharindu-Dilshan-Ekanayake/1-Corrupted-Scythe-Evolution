@@ -74,10 +74,10 @@ export function BuyButton({ sku, ...props }) {
 }
 
 /** A bar of health or progress: `share` of it filled, the words over it. */
-export function Bar({ share, fill, className = '', style, children, size = 30, from = 'left' }) {
+export function Bar({ share, fill, className = '', style, children, size = 30 }) {
   return (
     <span className={`relative block overflow-hidden ${className}`} style={{ background: BAR_BACK, border: line(4), borderRadius: u(8), ...style }}>
-      <span className="absolute inset-0 block" style={{ transform: `scaleX(${Math.max(0, Math.min(1, share))})`, transformOrigin: `${from} center`, transition: 'transform 0.2s ease-out', background: fill }} />
+      <span className="absolute inset-0 block" style={{ transform: `scaleX(${Math.max(0, Math.min(1, share))})`, transformOrigin: 'left center', transition: 'transform 0.2s ease-out', background: fill }} />
       <span className="absolute inset-0 flex items-center justify-center" style={{ fontSize: u(size), lineHeight: 1 }}>
         <StrokeText stroke="0.22em">{children}</StrokeText>
       </span>

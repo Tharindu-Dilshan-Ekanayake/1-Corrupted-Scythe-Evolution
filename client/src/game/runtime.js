@@ -42,9 +42,22 @@ export const runtime = {
    */
   fight: { open: 0, wave: null },
 
-  /** The room's boss while you're in its arena, and the blasts on their way: see fight.js. */
-  boss: { up: false, kind: 'reaper', share: 1, hitAt: -1e9 },
+  /** The room's boss while you're in its arena, and the blasts and waves on their way: see fight.js. */
+  boss: {
+    up: false,
+    kind: 'reaper',
+    share: 1,
+    hitAt: -1e9,
+    /** What it's doing: a move of shared/boss.js since `from`, landing after `ms` at (x, z). */
+    act: { name: '', from: 0, ms: 1, x: 0, z: 0 },
+  },
   blasts: [],
+  /** When each ring that runs out over the arena was let go, or will be (performance.now()). */
+  waves: [],
+
+  /** Friends down in the Rift, [id, how far they're helped up][], and the health of those in the battle, id -> share. */
+  fallen: [],
+  health: new Map(),
 
   /** Input besides the keys, written by the on-screen joystick and buttons. -1..1, +y = forward. */
   input: {
@@ -53,6 +66,10 @@ export const runtime = {
     jump: false,
     /** Held: swing after swing. */
     swing: false,
+    /** The finger on the swing button is turning you: you face where the camera looks. */
+    aim: false,
+    /** It's at the edge of the screen, with no way further: turn on by yourself, -1 left to 1 right. */
+    turn: 0,
   },
 
   camera: {

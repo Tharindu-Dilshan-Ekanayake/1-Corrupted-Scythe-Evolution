@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { inArena } from '@shared/world'
+import { isAway } from '@shared/world'
 
 import { useGame } from '../../store/game'
 import { useQuality } from '../../store/quality'
@@ -58,7 +58,7 @@ export function World() {
     const { x, z } = camera.position
     // (The third column of its matrix is where its back is.)
     const looksBack = camera.matrixWorld.elements[10] < 0.25
-    if (groupRef.current) groupRef.current.visible = !inArena(x) && (z > LOBBY_BEHIND || (looksBack && z > LOBBY_GONE))
+    if (groupRef.current) groupRef.current.visible = !isAway(x) && (z > LOBBY_BEHIND || (looksBack && z > LOBBY_GONE))
     halvesSeen(camera, _seen)
     for (let i = 0; i < 2; i += 1) if (halfRefs.current[i]) halfRefs.current[i].visible = _seen[i]
   })

@@ -1,17 +1,19 @@
-import { AUTO_MS, OP_AUTO_MS, scytheById, SCYTHE_INDEX, SPECIAL, SWING_MS } from '@shared/balance'
+import { scytheById, SCYTHE_INDEX, SPECIAL, SWING_MS } from '@shared/balance'
+import { waveAt } from '@shared/boss'
 import { isFoe, stepWave } from '@shared/combat'
 import { formatNumber } from '@shared/format'
 import { isZoneOpen } from '@shared/logic'
-import { ARENA, inArena } from '@shared/world'
+import { ARENA, inArena, RIFT_AT } from '@shared/world'
 
 import { sfx } from '../audio/sfx'
 import { actions } from '../net/actions'
+import { remotePlayers } from '../net/remotePlayers'
 import { getGame } from '../store/game'
 import { topOf } from './actors/people'
 import { swingArms, whirlArms } from './avatar/avatars'
 import { shatter, spill } from './fx/flying'
 import { burst, queueText } from './fx/fxQueue'
-import { slash, spikes, whirl } from './fx/arcs'
+import { impact, slash, spikes, whirl } from './fx/arcs'
 import { runtime } from './runtime'
 
 /**
@@ -54,35 +56,179 @@ export function stepFight(dt) {
   const { fight, player, blasts, boss } = runtime
   const { wave } = fight
   const { x, z } = player.position
-  if (wave && !getGame().down) stepWave(wave, dt, x, z)
+  if (wave?.rift) glide(wave.foes, dt)
+  else if (wave && !getGame().down) stepWave(wave, dt, x, z)
   if (wave) {
     for (const f of wave.foes) {
       f.flash = Math.max(0, f.flash - dt * 5)
       f.pop = Math.min(1, f.pop + dt * 3)
     }
   }
-  if (!blasts.length) return
+  if (boss.up) stepBoss(dt, boss.up && inArena(x))
+  else if (blasts.length) blasts.length = 0
+}
+
+// --- The room's boss (shared/boss.js) ---------------------------------------------------------
+
+const ACCENT = { kraken: '#4fd8ff', reaper: '#ff4a6a' }
+let popAt = 0
+
+/** What's on its way lands. `there`: you're in the arena to see it. */
+function stepBoss(dt, there) {
+  const { blasts, waves, boss, camera, player } = runtime
   const now = performance.now()
   for (let i = blasts.length - 1; i >= 0; i -= 1) {
-    if (now < blasts[i].at) continue
-    if (boss.up && inArena(x)) {
-      burst({ x: blasts[i].x, y: 0.5, z: blasts[i].z, count: 16, palette: 'power', speed: 8 })
-      sfx.blast()
-    }
+    const b = blasts[i]
+    if (now < b.at) continue
     blasts.splice(i, 1)
+    if (!there) continue
+    const slam = b.how === 'slam'
+    impact(b.x, b.z, b.r, slam ? ACCENT[boss.kind] : '#ff7ae0')
+    burst({ x: b.x, y: 0.5, z: b.z, count: slam ? 22 : 10, palette: 'power', speed: slam ? 10 : 6 })
+    // (The nearer, the harder it shakes.)
+    const near = Math.max(0, 1 - Math.hypot(b.x - player.position.x, b.z - player.position.z) / 20)
+    camera.shake = Math.max(camera.shake, near * (slam ? 0.7 : 0.22))
+    if (slam) sfx.blast()
+    else sfx.drop()
+  }
+  for (let i = waves.length - 1; i >= 0; i -= 1) {
+    const w = waves[i]
+    if (now < w.at) continue
+    if (!w.gone) {
+      w.gone = true
+      if (there) {
+        impact(ARENA.x, ARENA.z, 9, ACCENT[boss.kind])
+        camera.shake = Math.max(camera.shake, 0.5)
+        sfx.wave()
+      }
+    }
+    if (waveAt(now - w.at) > ARENA.r + 1) waves.splice(i, 1)
+  }
+  if (!there || boss.act.name !== 'dying') return
+  // It goes down in bursts of light.
+  popAt -= dt
+  if (popAt > 0) return
+  popAt = 0.24
+  const px = ARENA.x + (Math.random() - 0.5) * 7
+  const pz = ARENA.z + (Math.random() - 0.5) * 7
+  spikes(px, 2 + Math.random() * 7, pz, Math.random() < 0.5 ? '#ffd23a' : ACCENT[boss.kind], 5)
+  burst({ x: px, y: 3, z: pz, count: 12, palette: 'gold', speed: 8 })
+  camera.shake = Math.max(camera.shake, 0.25)
+  sfx.kill(false)
+}
+
+/** Its next move: what it does, and where that will land. */
+export function bossAct({ act: name, ms, r, spots }) {
+  const { boss, blasts, waves } = runtime
+  const now = performance.now()
+  const [x, z] = spots?.[0] ?? [ARENA.x, ARENA.z]
+  Object.assign(boss.act, { name, from: now, ms, x, z })
+  if (name === 'dying') blasts.length = waves.length = 0
+  if (name === 'wave') waves.push({ at: now + ms, gone: false })
+  for (const [bx, bz, after] of spots ?? []) {
+    if (blasts.length >= MAX_BLASTS) blasts.shift()
+    blasts.push({ x: bx, z: bz, r, from: now, at: now + after, how: name })
+  }
+  if (!inArena(runtime.player.position.x)) return
+  if (name === 'dizzy') sfx.dizzy()
+  else if (name === 'dying') sfx.kill(true)
+  else sfx.windUp()
+}
+const MAX_BLASTS = 16
+
+/** It's gone, or a new one is here. */
+export function clearBoss() {
+  runtime.blasts.length = runtime.waves.length = 0
+  runtime.boss.act.name = ''
+}
+
+// --- The Rift: everybody's foes, where the server says they are (shared/rift.js) ---------------
+
+/** A new depth, or nobody yet. */
+export function setRift({ depth, foes }) {
+  const { fight } = runtime
+  fight.open = 0
+  fight.wave = foes.length ? { rift: true, awake: true, stage: -1, depth, foes } : null
+  runtime.fallen.length = 0
+  for (const f of foes) {
+    dress(f)
+    f.toX = f.x
+    f.toZ = f.z
   }
 }
 
-const MAX_BLASTS = 8
-export function addBlast({ x, z, ms, r }) {
-  const now = performance.now()
-  if (runtime.blasts.length >= MAX_BLASTS) runtime.blasts.shift()
-  runtime.blasts.push({ x, z, r, from: now, at: now + ms })
+/** Where they've got to, and who else has hit them. */
+export function moveRift({ foes, down }) {
+  runtime.fallen = down
+  const { wave } = runtime.fight
+  if (!wave?.rift) return
+  for (const [id, x, z, hp, wind, rest] of foes) {
+    const f = wave.foes[id]
+    if (!f) continue
+    f.toX = x
+    f.toZ = z
+    f.wind = wind
+    f.rest = rest
+    if (hp >= f.hp) continue
+    f.hp = hp
+    f.flash = Math.max(f.flash, 0.7)
+    if (hp > 0) continue
+    shatter(f, 0.8)
+    sfx.kill(f.boss)
+  }
 }
+
+/** Between two pieces of news they go on to where they were heading. */
+function glide(foes, dt) {
+  const { x, z } = runtime.player.position
+  const k = 1 - Math.exp(-9 * dt)
+  for (const f of foes) {
+    f.x += (f.toX - f.x) * k
+    f.z += (f.toZ - f.z) * k
+    f.wind = Math.max(0, f.wind - dt)
+    f.rest = Math.max(0, f.rest - dt)
+    // They look at who is nearest: you, or a friend.
+    let to = Math.hypot(x - f.x, z - f.z)
+    let [dx, dz] = [x - f.x, z - f.z]
+    for (const r of remotePlayers.values()) {
+      const far = Math.hypot(r.position.x - f.x, r.position.z - f.z)
+      if (far >= to || r.anim === 'dead') continue
+      to = far
+      dx = r.position.x - f.x
+      dz = r.position.z - f.z
+    }
+    f.yaw = Math.atan2(dx, dz)
+  }
+}
+
+/** The Rift opens under the next ones. */
+export const riftBurst = () => burst({ x: RIFT_AT.x, y: 1, z: RIFT_AT.z, count: 30, palette: 'power', speed: 10 })
+
+// --- The battle: friends against friends (shared/battle.js) ------------------------------------
+
+/** Whom your swing hit, and how much of their health that was. */
+export function smacked({ hits }) {
+  hits.forEach(([id, share], i) => {
+    const r = remotePlayers.get(id)
+    if (!r) return
+    const { x, y, z } = r.position
+    queueText({ text: `-${Math.round(share * 100)}`, kind: share > 0.2 ? 'bigHit' : 'hit', x: x + spread(i), y: y + 2.4, z })
+    spikes(x, y + 1.5, z, scytheById(getGame().profile.scythe).slash, 2.4)
+  })
+  sfx.hit()
+}
+
+/** Hit by somebody: back you go. */
+export function pushed({ x, z }) {
+  const m = runtime.player.mover
+  m.vx += x * PUSH
+  m.vz += z * PUSH
+}
+const PUSH = 17
 
 // --- Swinging --------------------------------------------------------------------------------
 
-const ready = () => !runtime.player.frozen && !getGame().down
+const ready = () => !runtime.player.frozen && !getGame().down && !getGame().ko
 
 /** One swing, if the last one is over. */
 export function swing() {
@@ -113,19 +259,18 @@ export function special() {
   actions.special()
 }
 
-/** Swings for whoever holds the button down, or has it done for them; in a training zone it always is. */
+/** Swings for whoever holds the button down, or stands in a training zone that's open to them. */
 export function keepSwinging(held) {
   const { profile, zone } = getGame()
-  const auto = getGame().auto || (isZoneOpen(profile, zone.pen) ? (profile.passes.opAuto ? 2 : 1) : 0)
-  const wait = held ? SWING_MS : auto === 2 && profile.passes.opAuto ? OP_AUTO_MS : auto ? AUTO_MS : Infinity
-  if (performance.now() - runtime.player.swungAt >= wait) swing()
+  if (!held && !isZoneOpen(profile, zone.pen)) return
+  if (performance.now() - runtime.player.swungAt >= SWING_MS) swing()
 }
 
 /** Numbers of the same swing keep out of each other's way. */
 const spread = (i) => ((i % 3) - 1) * 1.1
 
 /** What a swing did: `hits` is [foe's id, damage, health left][]. */
-export function struck({ gain, special: big, hits }) {
+export function struck({ gain, special: big, hits, boss: dealt }) {
   const { player, fight, camera, boss } = runtime
   const { x, y, z } = player.position
   queueText({ text: `+${formatNumber(gain)}`, kind: big ? 'bigGain' : 'gain' })
@@ -148,9 +293,16 @@ export function struck({ gain, special: big, hits }) {
     })
     if (hits.length) sfx.hit()
   }
-  if (boss.up && inArena(x) && Math.hypot(x - ARENA.x, z - ARENA.z) < 13) {
+  if (dealt) {
     boss.hitAt = performance.now()
-    queueText({ text: big ? '-5' : '-1', kind: big ? 'bigHit' : 'hit', x: ARENA.x + (x - ARENA.x) * 0.4, y: y + 4, z: ARENA.z + (z - ARENA.z) * 0.4 })
+    // On the side of it that you're on.
+    const far = Math.hypot(x - ARENA.x, z - ARENA.z) || 1
+    const hx = ARENA.x + ((x - ARENA.x) / far) * 3.4
+    const hz = ARENA.z + ((z - ARENA.z) / far) * 3.4
+    const twice = boss.act.name === 'dizzy'
+    queueText({ text: `-${dealt}`, kind: big || twice ? 'bigHit' : 'hit', x: hx + (Math.random() - 0.5) * 3, y: y + 4 + Math.random() * 2, z: hz })
+    spikes(hx, 2.4 + Math.random() * 2.4, hz, twice ? '#ffd23a' : scytheById(getGame().profile.scythe).slash, big ? 6 : 3.4)
+    if (big) camera.shake = Math.max(camera.shake, 0.4)
     sfx.hit()
   }
 }

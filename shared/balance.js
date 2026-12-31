@@ -17,7 +17,7 @@ export const dayNumber = (now) => Math.floor(now / DAY_MS)
 /** Corruption from each level to the next: 8, 30, 68, 120, 188, then 12% steeper every level. */
 export const levelCost = (level) => Math.round(7.5 * level * level * 1.12 ** Math.max(0, level - 5))
 
-const MAX_LEVEL = 400
+const MAX_LEVEL = 1000
 /** LEVEL_AT[n] is the Corruption level n takes in all. */
 const LEVEL_AT = [0, 0]
 for (let n = 2; n <= MAX_LEVEL; n += 1) LEVEL_AT[n] = LEVEL_AT[n - 1] + levelCost(n - 1)
@@ -38,10 +38,21 @@ export function levelOf(corruption) {
 
 // --- Rebirth ----------------------------------------------------------------------
 
-/** The level the next rebirth takes: 3 the first time, then 10, 13, 16... */
-export const rebirthLevel = (rebirths) => (rebirths > 0 ? 7 + 3 * rebirths : 3)
-/** x1, x2, x5, x10, x17, x26... */
-export const rebirthMultiplier = (rebirths) => rebirths * rebirths + 1
+/** The level the next rebirth takes: 3 the first time, then 10, 15, 20.... */
+export const rebirthLevel = (rebirths) => (rebirths > 0 ? 5 + 5 * rebirths : 3)
+/** Three figures of `n`, no more: what's written is what counts. */
+const neat = (n) => {
+  const step = 10 ** Math.max(0, Math.floor(Math.log10(n)) - 2)
+  return Math.round(n / step) * step
+}
+/** x1, x2, x5, x10, x17, x26... and from the tenth on always a quarter more, so that each one is felt. */
+export const rebirthMultiplier = (rebirths) => (rebirths < 10 ? rebirths * rebirths + 1 : neat(82 * 1.25 ** (rebirths - 9)))
+/** What the pads pay: a tenth more for every rebirth. */
+export const rebirthWins = (rebirths) => 1 + rebirths / 10
+/** Every so many rebirths there's a present on top: Wins as in Rewards below, and a boost. */
+export const REBIRTH_PRIZE = { every: 5, grant: { wins: 100, stages: 10, boost: 'corruption', ms: 5 * MINUTE } }
+/** The next rebirth that brings a present. */
+export const nextPrize = (rebirths) => (Math.floor(rebirths / REBIRTH_PRIZE.every) + 1) * REBIRTH_PRIZE.every
 
 // --- Walking and swinging -----------------------------------------------------------
 
@@ -49,10 +60,8 @@ export const rebirthMultiplier = (rebirths) => rebirths * rebirths + 1
 export const WALK_SPEED = 15
 export const EXTRA_SPEED = 5
 
-/** The least time between two swings (ms): by hand, by the free auto clicker, and by the OP one. */
+/** The least time between two swings (ms), and how fast they follow while you hold the button or stand in a training zone. */
 export const SWING_MS = 240
-export const AUTO_MS = 480
-export const OP_AUTO_MS = 240
 /** How far a swing reaches (m), and the special: a whirl all round you. */
 export const REACH = 5.6
 export const SPECIAL = { ms: 10_000, reach: 11, damage: 4, gain: 8 }
@@ -74,15 +83,18 @@ export const SCYTHES = [
   { id: 'watcher', name: 'The Watcher', add: 25, price: 100, blade: '#9a3cff', edge: '#f0c4ff', slash: '#c25cff' },
   { id: 'grin', name: 'Grinning Edge', add: 60, price: 250, blade: '#e8243c', edge: '#ffd9d0', slash: '#ff4f5e' },
   { id: 'venom', name: 'Venom Jaw', add: 150, price: 750, blade: '#4fae2a', edge: '#e4ff6a', slash: '#a8f03a' },
-  { id: 'glacier', name: 'Glacier Horn', add: 400, price: 2000, blade: '#7fe0ff', edge: '#ffffff', slash: '#b4f2ff' },
-  { id: 'inferno', name: 'Inferno Maw', add: 1000, price: 5000, blade: '#ff5a1f', edge: '#fff08a', slash: '#ff8a2a' },
-  { id: 'storm', name: 'Stormcaller', add: 3000, price: 15_000, blade: '#ffd83a', edge: '#ffffff', slash: '#fff07a' },
-  { id: 'soul', name: 'Soul Drinker', add: 8000, price: 75_000, blade: '#7a34d8', edge: '#f0c4ff', slash: '#b45cff' },
-  { id: 'blood', name: 'Blood Moon', add: 22_000, price: 350_000, blade: '#c4102a', edge: '#ff9aa4', slash: '#ff2f4a' },
-  { id: 'royal', name: 'Royal Executioner', add: 60_000, price: 1_200_000, blade: '#ffc62e', edge: '#fff7c4', slash: '#ffe05c' },
-  { id: 'void', name: 'Void Reaper', add: 200_000, price: 8_000_000, blade: '#5a22d8', edge: '#ff7af0', slash: '#a04cff' },
-  { id: 'angel', name: 'Fallen Angel', add: 700_000, price: 50_000_000, blade: '#ffffff', edge: '#ffd9f4', slash: '#ffffff' },
-  { id: 'corrupted', name: 'Corrupted Scythe', add: 2_500_000, price: 300_000_000, blade: '#4c0a1e', edge: '#ff3352', slash: '#ff3a56' },
+  { id: 'glacier', name: 'Glacier Horn', add: 400, price: 2500, blade: '#7fe0ff', edge: '#ffffff', slash: '#b4f2ff' },
+  { id: 'inferno', name: 'Inferno Maw', add: 1000, price: 8000, blade: '#ff5a1f', edge: '#fff08a', slash: '#ff8a2a' },
+  { id: 'storm', name: 'Stormcaller', add: 3000, price: 30_000, blade: '#ffd83a', edge: '#ffffff', slash: '#fff07a' },
+  { id: 'soul', name: 'Soul Drinker', add: 8000, price: 150_000, blade: '#7a34d8', edge: '#f0c4ff', slash: '#b45cff' },
+  { id: 'blood', name: 'Blood Moon', add: 22_000, price: 750_000, blade: '#c4102a', edge: '#ff9aa4', slash: '#ff2f4a' },
+  { id: 'royal', name: 'Royal Executioner', add: 60_000, price: 4_000_000, blade: '#ffc62e', edge: '#fff7c4', slash: '#ffe05c' },
+  { id: 'void', name: 'Void Reaper', add: 200_000, price: 2.5e7, blade: '#5a22d8', edge: '#ff7af0', slash: '#a04cff' },
+  { id: 'angel', name: 'Fallen Angel', add: 700_000, price: 1.5e8, blade: '#ffffff', edge: '#ffd9f4', slash: '#ffffff' },
+  { id: 'corrupted', name: 'Corrupted Scythe', add: 2_500_000, price: 1e9, blade: '#4c0a1e', edge: '#ff3352', slash: '#ff3a56' },
+  { id: 'dawn', name: 'Dawnbringer', add: 1e7, price: 4e9, blade: '#ffd86a', edge: '#ffffff', slash: '#fff2a8' },
+  { id: 'eclipse', name: 'Eclipse', add: 4e7, price: 2e10, blade: '#241a3c', edge: '#ffb03a', slash: '#ffb84a' },
+  { id: 'worldend', name: "World's End", add: 1.6e8, price: 9e10, blade: '#12b8c8', edge: '#ff5af0', slash: '#7af4ff' },
 ]
 export const SCYTHE_INDEX = Object.fromEntries(SCYTHES.map((s, i) => [s.id, i]))
 export const scytheById = (id) => SCYTHES[SCYTHE_INDEX[id] ?? 0]
@@ -90,7 +102,7 @@ export const scytheById = (id) => SCYTHES[SCYTHE_INDEX[id] ?? 0]
 // --- Stages -----------------------------------------------------------------------
 
 /**
- * The way north, stage by stage: `rec` is the Corruption it's meant for, `wins` what the yellow
+ * The way north, stage by stage: `rec` is the Corruption it's meant for, `wins` what the
  * pad behind it pays. `foes` stand in the way, `boss` with a name is one of them, bigger.
  */
 export const STAGES = [
@@ -99,23 +111,28 @@ export const STAGES = [
   { rec: 300, wins: 10, foes: 3, kind: 'ghoul', boss: 'Ghoul Brute' },
   { rec: 800, wins: 25, foes: 3, kind: 'ghoul', boss: 'Gravekeeper' },
   { rec: 3000, wins: 50, foes: 4, kind: 'ronin' },
-  { rec: 12_000, wins: 100, foes: 3, kind: 'ronin', boss: 'Ronin Captain' },
-  { rec: 400_000, wins: 250, foes: 5, kind: 'ronin' },
-  { rec: 2.5e7, wins: 650, foes: 4, kind: 'ronin', boss: 'Iron Shogun' },
-  { rec: 2.5e9, wins: 1600, foes: 5, kind: 'acolyte' },
-  { rec: 2.5e11, wins: 4000, foes: 4, kind: 'acolyte', boss: 'High Acolyte' },
-  { rec: 1e13, wins: 10_000, foes: 5, kind: 'monk' },
-  { rec: 7.5e13, wins: 25_000, foes: 4, kind: 'monk', boss: 'Stone Warden' },
-  { rec: 7.5e14, wins: 60_000, foes: 5, kind: 'knight' },
-  { rec: 3e15, wins: 150_000, foes: 4, kind: 'knight', boss: 'Crimson Knight' },
-  { rec: 2e16, wins: 400_000, foes: 5, kind: 'knight' },
-  { rec: 1e17, wins: 1_000_000, foes: 4, kind: 'wraith', boss: 'Void Herald' },
-  { rec: 5e17, wins: 2_500_000, foes: 5, kind: 'wraith' },
-  { rec: 4e18, wins: 6_000_000, foes: 4, kind: 'wraith', boss: 'The Corruptor' },
+  { rec: 15_000, wins: 100, foes: 3, kind: 'ronin', boss: 'Ronin Captain' },
+  { rec: 600_000, wins: 400, foes: 5, kind: 'ronin' },
+  { rec: 4e7, wins: 1000, foes: 4, kind: 'ronin', boss: 'Iron Shogun' },
+  { rec: 6e9, wins: 2500, foes: 5, kind: 'acolyte' },
+  { rec: 6e11, wins: 6000, foes: 4, kind: 'acolyte', boss: 'High Acolyte' },
+  { rec: 4e13, wins: 15_000, foes: 5, kind: 'monk' },
+  { rec: 8e14, wins: 40_000, foes: 4, kind: 'monk', boss: 'Stone Warden' },
+  { rec: 1e16, wins: 150_000, foes: 5, kind: 'knight' },
+  { rec: 1e17, wins: 400_000, foes: 4, kind: 'knight', boss: 'Crimson Knight' },
+  { rec: 8e17, wins: 1_000_000, foes: 5, kind: 'knight' },
+  { rec: 7e18, wins: 2_500_000, foes: 4, kind: 'wraith', boss: 'Void Herald' },
+  { rec: 6e19, wins: 6_000_000, foes: 5, kind: 'wraith' },
+  { rec: 4e20, wins: 15_000_000, foes: 4, kind: 'wraith', boss: 'The Corruptor' },
+  { rec: 1.6e21, wins: 3.5e7, foes: 5, kind: 'seraph' },
+  { rec: 6e21, wins: 9e7, foes: 4, kind: 'seraph', boss: 'Fallen Seraph' },
+  { rec: 2.4e22, wins: 2e8, foes: 5, kind: 'seraph' },
+  { rec: 1e23, wins: 4.5e8, foes: 4, kind: 'archon', boss: 'Golden Archon' },
+  { rec: 4e23, wins: 1e9, foes: 5, kind: 'archon' },
+  { rec: 1.5e24, wins: 2.5e9, foes: 4, kind: 'archon', boss: 'The First Reaper' },
 ]
-/** The purple pad pays this many times the yellow one; then it charges for a while. */
-export const TRIPLE = 3
-export const TRIPLE_MS = 2 * MINUTE
+/** From this stage on (0 = the first) it's Heaven: whoever has got that far takes the blue portal straight there. */
+export const HEAVEN = 18
 
 /** Those who stand in your way: what they're called, and what they look like (client/src/game/actors/people.js). */
 export const FOES = {
@@ -126,6 +143,8 @@ export const FOES = {
   monk: { name: 'Shade Monk' },
   knight: { name: 'Fallen Knight' },
   wraith: { name: 'Wraith' },
+  seraph: { name: 'Seraph' },
+  archon: { name: 'Archon' },
 }
 
 /**
@@ -157,14 +176,14 @@ export const REVIVE = { ms: 9000, revive: 0.5, skip: 2 }
 /** Swinging in one of these pays `mult` times as much. The first is open to everybody, the others open with rebirths, or for Wins. */
 export const ZONES = [
   { id: 'farm', name: 'Farm Zone', mult: 1.5, rebirths: 0, color: '#8df06a' },
-  { id: 'boxing', name: 'Boxing Zone', mult: 3, rebirths: 2, color: '#7fd4ff' },
-  { id: 'dojo', name: 'Dojo Zone', mult: 5, rebirths: 5, color: '#ff9a5c' },
-  { id: 'forge', name: 'Forge Zone', mult: 8, rebirths: 9, color: '#ffd23a' },
-  { id: 'crystal', name: 'Crystal Zone', mult: 12, rebirths: 14, color: '#6ff0ff' },
-  { id: 'knight', name: 'Knight Zone', mult: 25, price: 150_000, color: '#c9d4ff' },
-  { id: 'golem', name: 'Golem Zone', mult: 50, price: 3_000_000, color: '#ffe04a' },
-  { id: 'colossus', name: 'Colossus Zone', mult: 100, price: 40_000_000, color: '#ff5a6a' },
-  { id: 'dragon', name: 'Dragon Zone', mult: 250, price: 500_000_000, color: '#c25cff' },
+  { id: 'boxing', name: 'Boxing Zone', mult: 3, rebirths: 1, color: '#7fd4ff' },
+  { id: 'dojo', name: 'Dojo Zone', mult: 5, rebirths: 3, color: '#ff9a5c' },
+  { id: 'forge', name: 'Forge Zone', mult: 8, rebirths: 6, color: '#ffd23a' },
+  { id: 'crystal', name: 'Crystal Zone', mult: 12, rebirths: 10, color: '#6ff0ff' },
+  { id: 'knight', name: 'Knight Zone', mult: 25, price: 250_000, color: '#c9d4ff' },
+  { id: 'golem', name: 'Golem Zone', mult: 50, price: 6_000_000, color: '#ffe04a' },
+  { id: 'colossus', name: 'Colossus Zone', mult: 100, price: 8e7, color: '#ff5a6a' },
+  { id: 'dragon', name: 'Dragon Zone', mult: 250, price: 1e9, color: '#c25cff' },
 ]
 
 // --- Rarity -----------------------------------------------------------------------
@@ -209,9 +228,9 @@ export const petById = (id) => PETS[PET_INDEX[id]]
 /** The eggs, and how likely (in a hundred) each pet is to be in one. */
 export const EGGS = [
   { id: 'grave', name: 'Grave Egg', price: 25, color: '#6df09a', pets: [['bonepup', 50], ['ghostie', 35], ['bat', 15]] },
-  { id: 'shadow', name: 'Shadow Egg', price: 2500, color: '#3fc4ff', pets: [['raven', 55], ['shadecat', 33], ['imp', 12]] },
-  { id: 'crimson', name: 'Crimson Egg', price: 75_000, color: '#ff3a48', pets: [['bloodfox', 60], ['crimsonwolf', 32], ['hellhound', 8]] },
-  { id: 'void', name: 'Void Egg', price: 4_000_000, color: '#ff4fe8', pets: [['voideye', 65], ['wraithling', 30], ['voiddragon', 5]] },
+  { id: 'shadow', name: 'Shadow Egg', price: 3000, color: '#3fc4ff', pets: [['raven', 55], ['shadecat', 33], ['imp', 12]] },
+  { id: 'crimson', name: 'Crimson Egg', price: 150_000, color: '#ff3a48', pets: [['bloodfox', 60], ['crimsonwolf', 32], ['hellhound', 8]] },
+  { id: 'void', name: 'Void Egg', price: 1e7, color: '#ff4fe8', pets: [['voideye', 65], ['wraithling', 30], ['voiddragon', 5]] },
 ]
 
 // --- Items ------------------------------------------------------------------------
@@ -239,6 +258,9 @@ export const ITEMS = [
   { id: 'helm', name: 'Crimson Helm', rarity: 'epic', from: 12, stat: 'damage', bonus: 0.4 },
   { id: 'heart', name: 'Void Heart', rarity: 'legendary', from: 14, stat: 'corruption', bonus: 0.6 },
   { id: 'crown', name: "Corruptor's Crown", rarity: 'mythic', from: 16, stat: 'wins', bonus: 0.5 },
+  { id: 'feather', name: 'Black Feather', rarity: 'epic', from: 18, stat: 'corruption', bonus: 0.9 },
+  { id: 'halo', name: 'Broken Halo', rarity: 'legendary', from: 20, stat: 'damage', bonus: 0.9 },
+  { id: 'sun', name: 'Heart of the Sun', rarity: 'mythic', from: 22, stat: 'corruption', bonus: 1.5 },
 ]
 export const ITEM_INDEX = Object.fromEntries(ITEMS.map((it, i) => [it.id, i]))
 export const itemById = (id) => ITEMS[ITEM_INDEX[id]]
@@ -263,23 +285,37 @@ export const auraById = (id) => AURAS.find((a) => a.id === id)
 /** A roll costs as much as the best stage you've cleared pays, but never less than this. */
 export const AURA_PRICE = 10
 
-// --- The room's boss, and duels -------------------------------------------------------
+// --- The room's boss ------------------------------------------------------------------
 
 /**
- * Every `every` ms a boss comes to the arena behind the portal, for the whole room. Its health is
- * counted in hits, and everybody's hit counts the same: `hits` for the first and as many again
- * for each who joins.
+ * The room's boss (boss.js): comes `every` so often, for as long as `up`, and is beaten together. Its health is
+ * counted in hits, and everybody's hit counts the same: `hits` for the first and `more` for each who joins.
+ * `special` is how many the whirl counts for. It goes through its `moves` in that order, over and over.
  */
 export const BOSS = {
   first: 3 * MINUTE,
   every: 5 * MINUTE,
-  up: 90 * 1000,
-  hits: 60,
+  up: 120 * 1000,
+  hits: 130,
+  more: 80,
   special: 5,
   /** The least hits for a share of the prize. */
   share: 6,
-  /** A blast every so often (s), lands after `warn` s, `radius` m wide, takes `hit` of your 100. */
-  blast: { every: 1.7, warn: 1.15, radius: 4.6, hit: 32 },
+  moves: ['slam', 'slam', 'wave', 'dizzy', 'rain', 'slam', 'wave', 'wave', 'dizzy'],
+  /** Each lands `warn` ms after it shows, takes `hit` of your 100, and is followed by `rest` ms of nothing. Circles are `radius` m wide. */
+  slam: { warn: 1500, rest: 1300, radius: 4.2, hit: 20 },
+  /** (m/s; its rest is as long as it takes to run past everybody.) */
+  wave: { warn: 1400, rest: 2300, speed: 13, hit: 16 },
+  rain: { warn: 1500, rest: 1000, radius: 2.9, hit: 14, drops: 9, apart: 130 },
+  /** Worn out for `ms`: hits count `times` as much. */
+  dizzy: { ms: 4500, rest: 900, times: 2 },
+  /** Before its first move, on the ground after you fall, unhurt after you're up again, and how long it takes to go down (ms). */
+  look: 3200,
+  down: 2200,
+  safe: 2200,
+  dying: 2800,
+  /** How far from it you arrive (m). */
+  from: 15,
   prize: { stages: 4, wins: 10, boost: 'corruption', ms: 3 * MINUTE },
 }
 export const BOSSES = [
@@ -287,8 +323,45 @@ export const BOSSES = [
   { id: 'kraken', name: 'Kraken' },
 ]
 
-/** One against one in the ring: everybody is as strong there. */
-export const DUEL = { health: 100, hit: [7, 11], special: 24, ready: 3000, ms: 60_000, prize: { stages: 0.5, wins: 3 }, streak: 0.1, paidEvery: 60_000 }
+// --- With friends -------------------------------------------------------------------------
+
+/**
+ * The Rift: one depth after another, fought side by side. Health is in hits as the boss's is, `hits` at the top and
+ * `deeper` more for every depth, `big` times as much for the one at every `boss`th depth; `hit` and `harder` (more of
+ * it a depth) do the same for their blows. At most `most` foes at once. `rest` (s) between two depths.
+ * Down for `down` ms (`alone` with nobody there), a friend within `near` m gets you up in `help` s.
+ */
+export const RIFT = {
+  hits: 3, deeper: 0.32, big: 5, hit: 0.9, harder: 0.055, most: 9, boss: 5, rest: 3,
+  down: 20_000, alone: 9000, near: 3.4, help: 2,
+  /** The deepest you've been: this much more Corruption for every depth, for good. */
+  power: 0.03,
+  prize: { wins: 1, stages: 0.15 },
+  bossPrize: { wins: 5, stages: 1 },
+  /** Who comes, five depths each, and round again. */
+  kinds: [
+    { kind: 'thug', boss: 'Ghoul Brute' },
+    { kind: 'ghoul', boss: 'Gravekeeper' },
+    { kind: 'ronin', boss: 'Iron Shogun' },
+    { kind: 'acolyte', boss: 'High Acolyte' },
+    { kind: 'monk', boss: 'Stone Warden' },
+    { kind: 'knight', boss: 'Crimson Knight' },
+    { kind: 'wraith', boss: 'The Corruptor' },
+    { kind: 'seraph', boss: 'Fallen Seraph' },
+    { kind: 'archon', boss: 'The First Reaper' },
+  ],
+}
+
+/**
+ * Friends against friends: `goal` knockouts win, or the most of them after `ms`. A hit takes `hit` of whoever's health it
+ * is, the whirl `special`; `front` is how far to the side still counts as in front of you (the cosine).
+ */
+export const BATTLE = {
+  ready: 4000, ms: 90_000, rest: 6000, goal: 5, down: 2500, safe: 1500,
+  hit: 0.12, special: 0.3, front: 0.1,
+  prize: { wins: 5, stages: 0.5 },
+  share: { wins: 1, stages: 0.15 },
+}
 
 // --- Rewards ----------------------------------------------------------------------
 
@@ -320,20 +393,19 @@ export const PLAYTIME_REWARDS = [
   { minutes: 60, label: 'x2 Corruption 15m', icon: 'corruption', grant: { boost: 'corruption', ms: 15 * MINUTE } },
 ]
 
-/** Your scythe keeps drinking while you're away: `share` of what the auto clicker would have made, up to `most` ms. */
-export const AWAY = { least: 10 * MINUTE, most: 8 * 60 * MINUTE, share: 0.05 }
+/** Your scythe keeps drinking while you're away: `share` of what swinging all the while would have made, up to `most` ms. */
+export const AWAY = { least: 10 * MINUTE, most: 8 * 60 * MINUTE, share: 0.025 }
 
 // --- For sale ---------------------------------------------------------------------
 
 /** What the store sells, by sku. All of it for Wins. */
 export const PRODUCTS = {
-  op_auto: { name: 'OP Auto Clicker', blurb: 'Swings twice as fast by itself, forever', icon: 'auto', price: 60, grant: { pass: 'opAuto' } },
   speed: { name: '+5 Speed', blurb: 'Run faster, forever', icon: 'speed', price: 150, grant: { pass: 'speed' } },
   corruption_x2: { name: 'x2 Corruption', blurb: 'Twice the Corruption from every swing, forever', icon: 'corruption', price: 600, grant: { pass: 'corruptionX2' } },
   wins_x2: { name: 'x2 Wins', blurb: 'Twice the Wins from every pad, forever', icon: 'wins', price: 4000, grant: { pass: 'winsX2' } },
-  damage_x2: { name: 'x2 Damage', blurb: 'Every hit does twice as much, forever', icon: 'damage', price: 25_000, grant: { pass: 'damageX2' } },
-  luck: { name: 'x2 Luck', blurb: 'Twice the chance of rare pets, auras and items', icon: 'luck', price: 80_000, grant: { pass: 'luck' } },
-  auto_rebirth: { name: 'Auto Rebirth', blurb: 'Rebirths by itself as soon as you can, forever', icon: 'rebirth', price: 200_000, grant: { pass: 'autoRebirth' } },
+  damage_x2: { name: 'x2 Damage', blurb: 'Every hit does twice as much, forever', icon: 'damage', price: 40_000, grant: { pass: 'damageX2' } },
+  luck: { name: 'x2 Luck', blurb: 'Twice the chance of rare pets, auras and items', icon: 'luck', price: 120_000, grant: { pass: 'luck' } },
+  auto_rebirth: { name: 'Auto Rebirth', blurb: 'Rebirths by itself as soon as you can, forever', icon: 'rebirth', price: 500_000, grant: { pass: 'autoRebirth' } },
 }
 
 /** Every permanent unlock a product can turn on. */
@@ -355,7 +427,7 @@ export const FIRST_SWINGS = 10
  * an `ahead` one early skips the guide on to there: it never asks for what's been done.
  */
 export const TUTORIAL = [
-  { id: 'swing', text: 'Click to swing your scythe!', touch: 'Tap the scythe to swing!', event: 'swung' },
+  { id: 'swing', text: 'Click to swing your scythe!', touch: 'Hold to swing, drag to turn!', event: 'swung' },
   { id: 'train', text: 'Stand on Training Pad 1!', event: 'trained' },
   { id: 'stage', text: 'Go to Stage 1!', event: 'cleared', ahead: true },
   { id: 'pad', text: 'Step on the yellow pad to take your Win!', event: 'won', ahead: true },

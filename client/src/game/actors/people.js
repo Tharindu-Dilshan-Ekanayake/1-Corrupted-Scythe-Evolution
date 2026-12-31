@@ -20,6 +20,11 @@ export const LOOKS = {
   wraith: { size: 1, tall: 2.8, pieces: ['#241844', '#100b1e', '#ff4fe8'] },
   herald: { size: 1.95, tall: 3.05, pieces: ['#2c1a5c', '#100b1e', '#ff4fe8', '#c9a0ff'] },
   corruptor: { size: 2.3, tall: 3.1, pieces: ['#1a1220', '#3c0f24', '#ff2f4e', '#ff8a3a'] },
+  seraph: { size: 1, tall: 2.85, pieces: ['#ffffff', '#ffc93a', '#cfd8f4', '#8fe8ff'] },
+  fallenseraph: { size: 1.95, tall: 2.95, pieces: ['#2c2440', '#ffc93a', '#8a5cff', '#f4f0ff'] },
+  archon: { size: 1.05, tall: 2.8, pieces: ['#c9d6f4', '#3a62c8', '#ffb52e', '#7fe4ff'] },
+  goldenarchon: { size: 2.15, tall: 3, pieces: ['#ffc93a', '#fff3b8', '#b5721a', '#ff8a3a'] },
+  firstreaper: { size: 2.35, tall: 3.1, pieces: ['#f4f0ff', '#ffb02e', '#8c1f3c', '#ffe45c'] },
   chest: { size: 1, tall: 2, pieces: ['#a3632c', '#ffd23a', '#c07a38'] },
 }
 /** The big ones, by the names in STAGES (shared/balance.js). */
@@ -33,6 +38,9 @@ const BOSSES = {
   'Crimson Knight': 'crimsonknight',
   'Void Herald': 'herald',
   'The Corruptor': 'corruptor',
+  'Fallen Seraph': 'fallenseraph',
+  'Golden Archon': 'goldenarchon',
+  'The First Reaper': 'firstreaper',
 }
 export const bossLook = (name) => BOSSES[name]
 /** Which of LOOKS foe `f` is. */

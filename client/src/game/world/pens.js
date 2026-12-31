@@ -12,6 +12,10 @@ const { SMOOTH, STUDS, GLOW } = STYLE
 
 /** The training zones: a pad with a rim of light, a fence on three sides, and something to swing at. */
 
+/** They're drawn this big, and made as small as the lobby has room for. */
+const DRAWN = 9.2
+const SCALE = PEN.size / DRAWN
+
 /** Floor, posts and rails of each, in the order of ZONES. */
 const PEN_LOOKS = {
   farm: { floor: '#7ed836', post: '#a5672f', rail: '#d08a48' },
@@ -120,10 +124,10 @@ function target(props, x, y, z, r) {
 /** One pen on its own, its middle at 0 and its way in to the west. */
 function pen(set, props, { id, color: light }) {
   const { floor, post, rail } = PEN_LOOKS[id]
-  const half = PEN.size / 2
-  set.addOn(0, 0, 0, PEN.size, 0.05, PEN.size, floor)
+  const half = DRAWN / 2
+  set.addOn(0, 0, 0, DRAWN, 0.05, DRAWN, floor)
   // The pad: a rim of light round where you train.
-  const rim = PEN.size - 2.2
+  const rim = DRAWN - 2.2
   for (const s of [-1, 1]) {
     set.addOn(0, 0.05, (s * rim) / 2, rim + 0.4, 0.08, 0.4, light, GLOW)
     set.addOn((s * rim) / 2, 0.05, 0, 0.4, 0.08, rim - 0.4, light, GLOW)
@@ -131,22 +135,22 @@ function pen(set, props, { id, color: light }) {
   for (const [a, b] of [[-half, -half], [half, -half], [-half, half], [half, half], [0, -half], [0, half], [half, 0]]) set.addOn(a, 0, b, 0.8, 2.5, 0.8, post)
   for (const b of [-half, half]) set.addOn(-half, 2.5, b, 0.7, 0.7, 0.7, PALETTE.lamp, GLOW)
   for (const y of [0.7, 1.6]) {
-    for (const s of [-1, 1]) set.addOn(0, y, s * half, PEN.size, 0.34, 0.3, rail, SMOOTH)
-    set.addOn(half, y, 0, 0.3, 0.34, PEN.size, rail, SMOOTH)
+    for (const s of [-1, 1]) set.addOn(0, y, s * half, DRAWN, 0.34, 0.3, rail, SMOOTH)
+    set.addOn(half, y, 0, 0.3, 0.34, DRAWN, rail, SMOOTH)
   }
-  DUMMIES[id](set, props, PEN.dummy, 0)
+  DUMMIES[id](set, props, PEN.dummy / SCALE, 0)
 }
 
 export function pens(set, props, text) {
   ZONES.forEach((zone, i) => {
     const { x, z } = ZONE_SPOTS[i]
     const own = new BlockSet()
-    props.transform = new Matrix4().setPosition(x, 0, z)
+    props.transform = new Matrix4().makeScale(SCALE, SCALE, SCALE).setPosition(x, 0, z)
     pen(own, props, zone)
-    set.mergeAt(own, x, z)
+    set.mergeAt(own, x, z, SCALE)
     // Its number, on the floor where you walk in.
-    const at = beforeZone(i, PEN.size / 2 - 1.7)
-    text.flat({ at: [at.x, 0.1, at.z], right: [0, 0, 1], up: [1, 0, 0], lines: [{ text: `${i + 1}`, size: 3 }] })
+    const at = beforeZone(i, PEN.size / 2 - 1.2)
+    text.flat({ at: [at.x, 0.1, at.z], right: [0, 0, 1], up: [1, 0, 0], lines: [{ text: `${i + 1}`, size: 2.1 }] })
   })
   props.transform = null
 }

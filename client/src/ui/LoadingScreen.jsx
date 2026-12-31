@@ -1,22 +1,27 @@
 import { useProgress } from '@react-three/drei'
 import { useEffect, useState } from 'react'
 
+import { playUnsaved } from '../net/connection'
 import { useGame } from '../store/game'
 import Icon from './Icon'
 import StrokeText from './StrokeText'
+import { ChunkyButton } from './hud/parts'
+import { COLORS } from './hud/style'
+import { useTouch } from './useTouch'
 
+/** The one about keys, and what fingers read instead. */
+const KEYS_TIP = 'Press E to whirl: it hits everybody round you.'
+const TOUCH_TIP = 'Hold the scythe button and drag it: hit and turn with one thumb!'
 const TIPS = [
   'Every swing makes you stronger. Keep swinging!',
   'Your Corruption is your damage, too.',
   'Beat a stage, step on the pad, take the Wins.',
-  'The purple pad pays three times as much!',
   'Stand in a training zone and your scythe trains by itself.',
-  'Rebirth: a bigger multiplier, forever.',
+  'Rebirth: more Corruption and more Wins, forever.',
   'Golden enemies drop extra Wins.',
   'A boss comes every few minutes. Join in!',
   'Two of the same pet make it stronger.',
-  'Step into the ring and somebody may take you on.',
-  'Press E to whirl: it hits everybody round you.',
+  KEYS_TIP,
   'Come back tomorrow for a bigger daily reward.',
   'Finish all three daily quests for a bonus!',
   'Your scythe keeps drinking while you are away.',
@@ -49,7 +54,10 @@ export function LoadingScreen({ built, done }) {
   const [hidden, setHidden] = useState(false)
   const [long, setLong] = useState(false)
   const wait = useGame((s) => s.net.message)
-  const [tip] = useState(() => TIPS[Math.floor(Math.random() * TIPS.length)])
+  const stuck = useGame((s) => Boolean(s.net.stuck))
+  const touch = useTouch()
+  const [picked] = useState(() => TIPS[Math.floor(Math.random() * TIPS.length)])
+  const tip = touch && picked === KEYS_TIP ? TOUCH_TIP : picked
 
   useEffect(() => {
     if (done) return undefined
@@ -82,10 +90,10 @@ export function LoadingScreen({ built, done }) {
         gap: 'min(32px, 3vh)',
       }}
     >
-      <Icon name="scythe:corrupted" size="min(170px, 26vh, 34vw)" className="pp-bounce" />
+      <Icon name="scythe:corrupted" size={stuck ? 'min(170px, 15vh, 34vw)' : 'min(170px, 26vh, 34vw)'} className="pp-bounce" />
 
-      {/* The game's name, tilted like a sticker. */}
-      <h1 className="m-0 flex flex-col items-center text-center leading-none" style={{ transform: 'rotate(-3deg)', fontWeight: 'inherit' }}>
+      {/* The game's name, tilted like a sticker. (On a layer of its own: tilted as they're drawn, Chrome leaves gradient letters out at some sizes.) */}
+      <h1 className="m-0 flex flex-col items-center text-center leading-none" style={{ transform: 'rotate(-3deg)', willChange: 'transform', fontWeight: 'inherit' }}>
         <span style={{ fontSize: 'clamp(34px, min(8.4vw, 17vh), 104px)' }}>
           <StrokeText stroke="0.15em" gradient="linear-gradient(180deg, #ffd9f4 0%, #ff5ce8 48%, #a02cff 100%)">
             +1 CORRUPTED
@@ -115,8 +123,17 @@ export function LoadingScreen({ built, done }) {
         </div>
         {/* One line, however long: a little wider than the bar on a phone held upright. */}
         <p className="mt-2 text-center" style={{ margin: '8px -8vw 0', fontSize: 'min(18px, 3.5vw)' }}>
-          <StrokeText stroke={4}>{long && !done ? (wait ?? 'Finding you a room…') : tip}</StrokeText>
+          <StrokeText stroke={4}>{done ? tip : stuck ? 'No connection. Your progress is safe!' : long ? (wait ?? 'Finding you a room…') : tip}</StrokeText>
         </p>
+        {stuck && !done && (
+          <div className="mt-2 flex justify-center">
+            <ChunkyButton face={COLORS.purple} onClick={playUnsaved} radius={16} border={4} style={{ height: 'max(36px, min(48px, 6vh))', padding: '0 20px' }}>
+              <span style={{ fontSize: 16 }}>
+                <StrokeText stroke={4}>Play without saving</StrokeText>
+              </span>
+            </ChunkyButton>
+          </div>
+        )}
       </div>
     </div>
   )

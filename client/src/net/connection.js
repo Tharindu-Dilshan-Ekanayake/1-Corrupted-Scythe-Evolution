@@ -15,10 +15,12 @@ const JOIN_RETRIES = 4
 const RETRY_DELAY_MS = 4000
 /** Server code for "you joined from another window". */
 const DUPLICATE_LOGIN = 4100
-/** Matchmaker: give up and play offline after this long (it holds a cold start ~45 s). */
+/** Matchmaker: start again from the top after this long (it holds a cold start ~45 s). */
 const MATCHMAKER_GIVE_UP_MS = 60_000
-/** However it's stuck (a request that's never answered), nobody waits longer than this for a room. */
+/** However it's stuck (a request that's never answered), start again after this long. */
 const STUCK_MS = 75_000
+/** No way in: the next try comes this much later. */
+const TRY_AGAIN_MS = 8000
 const MATCHMAKER_BACKOFF_MS = [1000, 2000, 4000, 8000, 10000]
 
 const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '')
@@ -127,14 +129,38 @@ export function prefetchNetwork() {
 function startLocal(identity, message) {
   // Boxity events are the server's to say: none without one.
   handleServerEvent('knobs', {})
-  getGame().setMe('me')
   const local = createLocalServer({ ...identity, onEvent: handleServerEvent })
   active = { kind: 'local', close: () => local.close() }
   setTransport(local)
   // Not in a joinable room: friends can't be sent here.
   sdkGame('updateRoom', '')
-  getGame().setNet({ mode: 'offline', players: 1, lobbyId: null, code: null, isPrivate: false, message })
+  getGame().setNet({ mode: 'offline', players: 1, lobbyId: null, code: null, isPrivate: false, stuck: false, message })
   getGame().setArrived(true)
+}
+
+/**
+ * No way to the game server for now. Never on to an offline game by itself: that's another save, so it would
+ * look as if everything was gone, and what's earned there never gets to the server. It goes on trying, and the
+ * loading screen offers to play without saving (`playUnsaved`).
+ */
+function tryAgain(gen, identity) {
+  if (gen !== generation) return
+  if (import.meta.env.DEV) {
+    startLocal(identity, 'Server unreachable - playing offline')
+    return
+  }
+  getGame().setNet({ mode: 'connecting', stuck: true, message: 'Reconnecting…' })
+  setTimeout(() => {
+    if (gen === generation) startConnection(identity)
+  }, TRY_AGAIN_MS)
+}
+
+/** Plays offline, on a save of this browser's own, because the player asked to. */
+export function playUnsaved() {
+  if (!lastIdentity) return
+  generation += 1
+  stopConnection()
+  startLocal(lastIdentity, 'Offline: not saved to your account')
 }
 
 function join(client, options, lobby) {
@@ -201,8 +227,6 @@ function attachRoom(room, identity, Callbacks, endpoint, gen) {
   let stateSeen = false
 
   lastRoom = { endpoint, roomId: room.roomId }
-  getGame().setMe(room.sessionId)
-  getGame().setDuel(null)
   // Tells Boxity which room friends can join us in (invites, presence).
   sdkGame('updateRoom', room.roomId)
 
@@ -223,6 +247,7 @@ function attachRoom(room, identity, Callbacks, endpoint, gen) {
       code: isPrivate ? room.state.code : null,
       isPrivate,
       players,
+      stuck: false,
       message: null,
     })
   }
@@ -374,8 +399,8 @@ async function joinSpecificRoom(gen, identity, target, lobby, Client, Callbacks)
  * Connects `identity` ({ id, name }) to a lobby. `lobby.mode` is 'public' (matchmade,
  * the default), 'private' (a new private lobby), 'join' (with `lobby.code`) or
  * 'rejoin' (the identity changed mid-game: back into the same room by id, else
- * matchmade). A launch `?roomId=` is tried first on the first connection. Falls back to
- * offline play when no server is reachable.
+ * matchmade). A launch `?roomId=` is tried first on the first connection. Goes on trying
+ * while no server is reachable (`tryAgain`).
  */
 export async function startConnection(identity, lobby = { mode: 'public' }) {
   const gen = ++generation
@@ -395,12 +420,17 @@ export async function startConnection(identity, lobby = { mode: 'public' }) {
     if (gen !== generation || getGame().arrived) return
     generation += 1
     stopConnection()
-    startLocal(identity, 'Could not reach the game server - playing offline')
+    tryAgain(generation, identity)
   }, STUCK_MS)
   // Loaded on demand: offline play never downloads the networking code, and online play
   // fetches it in parallel with the lobby rather than in front of it.
-  const { Client, Callbacks } = await import('@colyseus/sdk')
+  const net = await import('@colyseus/sdk').catch(() => null)
   if (gen !== generation) return
+  if (!net) {
+    tryAgain(gen, identity)
+    return
+  }
+  const { Client, Callbacks } = net
 
   if (await joinSpecificRoom(gen, identity, target, lobby, Client, Callbacks)) return
   if (gen !== generation) return
@@ -413,7 +443,7 @@ export async function startConnection(identity, lobby = { mode: 'public' }) {
   const url = target.kind === 'dev' ? await findDevServer() : (await healthOf(target.url)) && target.url
   if (gen !== generation) return
   if (!url) {
-    startLocal(identity, 'Server unreachable - playing offline')
+    tryAgain(gen, identity)
     return
   }
 
@@ -436,14 +466,14 @@ export async function startConnection(identity, lobby = { mode: 'public' }) {
       if (gen !== generation) return
     }
   }
-  startLocal(identity, 'Could not join a lobby - playing offline')
+  tryAgain(gen, identity)
 }
 
 /**
  * Hosted on Bloxity Legion: every attempt asks the matchmaker for a seat (it picks a
  * pod with room, or cold-starts one), then joins the endpoint it returns with a NEW
  * Client - each endpoint is pinned to one pod. Retries with backoff for up to a
- * minute, then plays offline.
+ * minute, then starts again from the top.
  *
  * The SDK script is loaded (synchronously, in index.html) before this runs: it tags
  * matchmaker requests with the player's Boxity party, so friends land together.
@@ -453,7 +483,7 @@ async function joinThroughMatchmaker(gen, identity, gameId, lobby, Client, Callb
   const sdk = await waitForSDK().catch(() => null)
   if (gen !== generation) return
   if (!sdk?.net?.resolveEndpoint) {
-    startLocal(identity, 'Server unreachable - playing offline')
+    tryAgain(gen, identity)
     return
   }
   for (let attempt = 0; ; attempt += 1) {
@@ -476,7 +506,7 @@ async function joinThroughMatchmaker(gen, identity, gameId, lobby, Client, Callb
       if (gen !== generation) return
     }
   }
-  startLocal(identity, 'Could not reach the game server - playing offline')
+  tryAgain(gen, identity)
 }
 
 /** Takes the game back after another window of the same account replaced this one. */

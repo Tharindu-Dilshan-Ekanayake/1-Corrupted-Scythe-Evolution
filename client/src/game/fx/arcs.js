@@ -4,10 +4,10 @@ import { SPECIAL } from '@shared/balance'
 
 /**
  * Light that sweeps, rings and bursts: the arc behind a swinging scythe, a whirl's rings, the
- * spikes when somebody goes down. A fixed pool, the oldest used again; Slashes.jsx draws them.
+ * burst when somebody goes down. A fixed pool, the oldest used again; Slashes.jsx draws them.
  */
 
-export const KIND = { ARC: 0, AURA: 1, BLAST: 2, SPIKES: 3, BAR: 4, RUNES: 5, WISP: 6, FLAME: 7 }
+export const KIND = { ARC: 0, AURA: 1, BLAST: 2, SPIKES: 3, BAR: 4, RUNES: 5, WISP: 6, FLAME: 7, WAVE: 8 }
 
 const POOL = 28
 export const arcs = Array.from({ length: POOL }, () => ({
@@ -44,7 +44,7 @@ function arc(kind, color, life) {
   return a
 }
 
-/** `avatar` swings: an arc in the scythe's colour, wider the better it is (`index`, 0-15). */
+/** `avatar` swings: an arc in the scythe's colour, wider the better it is (`index`, 0-18). */
 export function slash(avatar, color, index = 0) {
   const { side } = avatar
   const a = arc(KIND.ARC, color, 0.36)
@@ -73,7 +73,23 @@ export function whirl(avatar, color) {
   }
 }
 
-/** Dark and bright spikes out of (x, y, z), facing you. */
+/** Something heavy comes down at (x, z), `r` wide: rings running outwards, and light flung up. */
+export function impact(x, z, r, color) {
+  for (let i = 0; i < 2; i += 1) {
+    const a = arc(KIND.ARC, i ? '#ffffff' : color, 0.5 + i * 0.12)
+    a.x = x
+    a.y = 0.25 + i * 0.5
+    a.z = z
+    a.yaw = Math.random() * 6
+    a.from = 0
+    a.sweep = 9
+    a.inner = r * (0.45 + i * 0.15)
+    a.outer = r * (1.15 + i * 0.35)
+  }
+  spikes(x, 1.4, z, color, r * 1.25)
+}
+
+/** Petals of light out of (x, y, z), facing you. */
 export function spikes(x, y, z, color, size) {
   const a = arc(KIND.SPIKES, color, 0.38)
   a.from = 0

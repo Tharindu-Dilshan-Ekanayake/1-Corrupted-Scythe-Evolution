@@ -2,9 +2,11 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import { Color, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial, Vector4 } from 'three'
 
-import { AURAS, SCYTHES } from '@shared/balance'
-import { groundAt, portalAt, PORTALS } from '@shared/world'
+import { AURAS, RIFT, SCYTHES } from '@shared/balance'
+import { waveAt } from '@shared/boss'
+import { ARENA, groundAt, portalAt, PORTALS } from '@shared/world'
 
+import { remotePlayers } from '../../net/remotePlayers'
 import { getQuality } from '../../store/quality'
 import { isGiant, topOf } from '../actors/people'
 import { avatars } from '../avatar/avatars'
@@ -15,11 +17,11 @@ import { AURA_LOOKS } from './auraLooks'
 
 /**
  * Everything made of light, in one draw call: the arcs of the scythes, the circles and flames of the auras,
- * the red circles where a blast is coming, the spikes when somebody falls and the health bars
+ * the red circles where a blast is coming, the waves of the room's boss, the burst when somebody falls and the health bars
  * over foes, and the wisps round a blade. A strip of quads bent into shape by the vertex shader; no textures.
  */
 
-const MAX = 112
+const MAX = 124
 const STEPS = 28
 
 const vertexShader = /* glsl */ `
@@ -50,7 +52,7 @@ const vertexShader = /* glsl */ `
     vHow = vec4(0.0);
     vOther = vec3(0.0);
     vFlat = vec2(0.0);
-    if (aKind.x > 6.5) {
+    if (aKind.x > 6.5 && aKind.x < 7.5) {
       // Upright behind you, whichever way it's looked at.
       vHow = uFlame[which];
       vOther = uHeart[which];
@@ -73,7 +75,7 @@ const vertexShader = /* glsl */ `
       gl_Position = projectionMatrix * mv;
       return;
     }
-    if (aKind.x > 5.5) {
+    if (aKind.x > 5.5 && aKind.x < 7.5) {
       // Facing you, just behind the blade.
       vAngle = aShape.x;
       vec4 mv = viewMatrix * vec4(aAt.xyz, 1.0);
@@ -96,6 +98,12 @@ const vertexShader = /* glsl */ `
       r = mix(aShape.w, r, 0.25 + 0.75 * smoothstep(0.0, 0.6, along)) * (0.86 + 0.14 * sqrt(aLook.w));
     }
     vec3 p = vec3(sin(a) * r, 0.0, cos(a) * r);
+    if (aKind.x > 7.5) {
+      // A wave: rises towards its front, higher here and lower there.
+      float crest = across * across * (1.15 + 0.16 * sin(a * 14.0 + aAt.w * 9.0));
+      gl_Position = projectionMatrix * viewMatrix * vec4(aAt.xyz + p + vec3(0.0, crest, 0.0), 1.0);
+      return;
+    }
     float cl = cos(aKind.y), sl = sin(aKind.y);
     p.xy = vec2(p.x * cl, p.x * sl);
     float cy = cos(aAt.w), sy = sin(aAt.w);
@@ -116,14 +124,17 @@ const fragmentShader = /* glsl */ `
   float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
   /** A line at 0, "wide" to either side, as sharp as the screen allows. */
   float line(float d, float wide, float soft) { return 1.0 - smoothstep(wide, wide + soft, abs(d)); }
-  /** How high the flame at this angle stands. */
-  float spike(float fan, float count, float seed, float soft) {
-    float c = fan * count + seed;
+  /** How far inside a blaze (u, y) is: one round body with "count" tongues on it, each up and down in its own time. */
+  float blaze(float u, float y, float count, float wide, float tall, float t) {
+    float bent = u + 0.09 * sin(y * 5.5 - t * 3.6) * (y + 0.1);
+    float c = bent / wide * count * 0.5 + 0.5 * count;
     float id = floor(c);
-    float side = abs(fract(c) - 0.5) * 2.0;
-    float h = hash(id + seed * 3.0);
-    float beat = 0.86 + 0.14 * sin(uTime * (3.0 + h * 4.0) + h * 20.0 + vAngle);
-    return mix(0.7, 1.0, h) * beat * (1.0 - pow(side, 1.25 + soft * 0.9)) * (1.0 - 0.3 * fan * fan);
+    float side = abs(c - id - 0.5) * 2.0;
+    float h = hash(id + count * 3.0 + floor(wide * 40.0));
+    float beat = 0.7 + 0.3 * sin(t * (2.6 + h * 2.2) + h * 20.0);
+    float e = min(1.0, abs(bent) / wide);
+    float up = tall * sqrt(1.0 - e * e) * (0.66 + 0.34 * beat * (0.5 + 0.5 * cos(side * 3.14159)));
+    return min(up - y, (wide * (0.66 + 0.34 * smoothstep(0.0, 0.3, y)) - abs(bent)) * 1.3);
   }
   void main() {
     vec3 color = vLook.rgb;
@@ -179,31 +190,34 @@ const fragmentShader = /* glsl */ `
     } else if (vKind < 3.5) {
       float w = abs(fract(vAngle * 2.7) - 0.5) * 2.0;
       float w2 = abs(fract(vAngle * 1.7514 + 0.3) - 0.5) * 2.0;
-      float dark = step(y, 0.25 + 0.75 * w * w);
-      float lit = step(y, 0.15 + 0.6 * w2 * w2);
-      alpha = max(dark * 0.85, lit) * (1.0 - age * age);
-      color = mix(vec3(0.05, 0.02, 0.1), mix(color, vec3(1.0), 0.45), lit);
+      // (Broad and rounded: petals of light.)
+      float wide = step(y, 0.42 + 0.5 * sqrt(w));
+      float lit = step(y, 0.24 + 0.4 * sqrt(w2));
+      alpha = max(wide * 0.5, lit * 0.85) * (1.0 - age * age);
+      color = mix(color, vec3(1.0), 0.25 + 0.55 * lit);
     } else if (vKind < 4.5) {
       // Black all round, then what's left.
       bool rim = x < 0.025 || x > 0.975 || y < 0.17 || y > 0.83;
       alpha = 0.92;
       color = rim ? vec3(0.05) : (x < age ? color * (0.86 + 0.2 * step(0.5, y)) : vec3(0.16, 0.16, 0.2));
+    } else if (vKind > 7.5) {
+      // Clear at its back, foam along its front.
+      float foam = step(0.84 + 0.07 * sin(vAngle * 40.0 + uTime * 5.0), y);
+      float band = 0.8 + 0.2 * step(0.5, fract(y * 3.0 - uTime * 1.5));
+      alpha = max(smoothstep(0.0, 0.75, y) * 0.78 * band, foam * 0.96) * age;
+      color = mix(color, vec3(1.0), 0.85 * foam);
     } else if (vKind > 6.5) {
-      // Splinters or fire: the flames fan out from your feet, a brighter lot in front of a dark one.
-      float soft = vHow.y;
+      // A blaze round you, its tongues licking up over your head: three, one in the other, brighter further in.
       float u = (x - 0.5) * 2.0;
       float t = uTime + vAngle;
-      float bent = u + soft * 0.13 * sin(y * 9.0 - t * 6.0 + u * 2.0) * (y + 0.15);
-      float fan = atan(bent * 1.05, y + 0.42);
-      float far = length(vec2(bent * 1.05, y + 0.42)) - 0.42;
-      float outer = spike(fan, vHow.x, floor(vAngle), soft) * vHow.z - far;
-      float inner = spike(fan, vHow.x * 0.8, 5.5, soft) * vHow.z * 0.76 - far;
-      float edge = fwidth(far) + 0.015 + soft * 0.05;
+      float outer = blaze(u, y, vHow.x, 0.74, vHow.z * 0.84, t);
+      float inner = blaze(u, y, vHow.x - 1.0, 0.6, vHow.z * 0.68, t * 1.2 + 2.0);
+      float core = blaze(u, y, vHow.x - 2.0, 0.44, vHow.z * 0.54, t * 1.4 + 5.0);
+      float edge = fwidth(outer) + 0.012;
       float body = smoothstep(0.0, edge, outer);
-      float heart = smoothstep(0.0, edge * 1.6, inner);
-      color = mix(color, vOther, heart);
-      color = mix(color, vec3(1.0), 0.35 * heart * smoothstep(0.1, 0.3, inner));
-      alpha = max(body * 0.8, heart * 0.7) * smoothstep(0.0, 0.1, y);
+      color = mix(color, vOther, 0.55 * smoothstep(0.0, edge, inner) + 0.45 * smoothstep(0.0, edge, core));
+      color = mix(color, vec3(1.0), 0.35 * smoothstep(0.0, edge, core));
+      alpha = max(body * 0.72, 0.3 * smoothstep(-0.12, 0.0, outer)) * smoothstep(0.0, 0.08, y);
       float kind = vHow.w;
       if (kind > 3.5) {
         // Lightning, gone again at once.
@@ -254,7 +268,7 @@ const AURA = Object.fromEntries(LOOKS.map((l, i) => [AURAS[i].id, { i, line: scr
 const uniforms = () => ({
   uTime: { value: 0 },
   uCircle: { value: LOOKS.map((l) => new Vector4(l.rays, l.star, l.twist, 0)) },
-  uFlame: { value: LOOKS.map((l) => new Vector4(l.spikes * 0.7, l.soft, l.tall, l.spark)) },
+  uFlame: { value: LOOKS.map((l) => new Vector4(l.licks, 0, l.tall, l.spark)) },
   uBack: { value: LOOKS.map((l) => screen(l.back)) },
   uHeart: { value: LOOKS.map((l) => screen(l.flame[1])) },
 })
@@ -264,6 +278,10 @@ const RED = screen('#ff2030')
 const GREEN = screen('#4be838')
 const GOLD = screen('#ffc62a')
 const CYAN = screen('#5fe8ff')
+const WATER = screen('#38b6ff')
+const BLOOD = screen('#ff2f58')
+/** How broad a wave is (m). */
+const BROAD = 3.4
 const TURN = Math.PI * 2
 
 let at
@@ -309,13 +327,18 @@ function draw({ geometry, material }, camera, time, delta) {
     if (Math.hypot(camera.position.x - blade.x, camera.position.z - blade.z) > glow * 1.6) continue
     put(KIND.WISP, blade.x, blade.y, blade.z, 0, 0, time + index * 1.7, 0, 0, 3.9, SLASH_COLORS[SCYTHES[index].id], WISP)
   }
-  const { player, blasts, boss, fight } = runtime
+  const { player, blasts, waves, boss, fight, fallen, health } = runtime
   const now = performance.now()
   for (const b of blasts) put(KIND.BLAST, b.x, 0.15, b.z, 0, 0, 0, TURN, 0, b.r, RED, (now - b.from) / (b.at - b.from))
+  for (const w of waves) {
+    if (now < w.at) continue
+    const r = waveAt(now - w.at)
+    if (r < ARENA.r + 0.4) put(KIND.WAVE, ARENA.x, 0.16, ARENA.z, time, 0, 0, TURN, Math.max(0, r - BROAD), r, boss.kind === 'kraken' ? WATER : BLOOD, 1)
+  }
   // The circles of signs in front of the portals, bigger with you on it.
-  if (player.position.z > 5) {
+  if (player.position.z > 0) {
     const on = portalAt(player.position.x, player.position.z)
-    for (const p of PORTALS) put(KIND.RUNES, p.x, 0.14, p.z - 0.6, time * 0.3, 0, 0, TURN, 0, p === on ? 4.2 : 3.8, p.id === 'boss' && boss.up ? GOLD : CYAN, 0)
+    for (const p of PORTALS) put(KIND.RUNES, p.x, 0.14, p.z - 0.6, time * 0.3, 0, 0, TURN, 0, p.r * (p === on ? 1.24 : 1.12), p.id === 'friends' ? GREEN : p.id === 'boss' && boss.up ? GOLD : CYAN, 0)
   }
 
   if (fight.wave) {
@@ -323,6 +346,18 @@ function draw({ geometry, material }, camera, time, delta) {
       if (f.hp <= 0 || isGiant(f)) continue
       const chest = f.kind === 'chest'
       put(KIND.BAR, f.x, topOf(f) + (f.boss ? 0.6 : 0.42), f.z, 0, 0, 0, 0, f.boss ? 0.42 : 0.3, f.boss ? 3.4 : 1.7, chest || f.golden ? GOLD : f.boss ? RED : GREEN, f.hp / f.max)
+    }
+  }
+
+  // Friends down in the Rift: a ring that fills as you stand by them. And the health of those you fight.
+  for (const [id, share] of fallen) {
+    const r = remotePlayers.get(id)
+    if (r) put(KIND.BLAST, r.position.x, 0.16, r.position.z, 0, 0, 0, TURN, 0, RIFT.near, GREEN, Math.max(0.12, share))
+  }
+  if (health.size) {
+    for (const r of remotePlayers.values()) {
+      const share = health.get(r.sessionId)
+      if (share > 0 && r.avatar.visible) put(KIND.BAR, r.position.x, r.position.y + 3.05, r.position.z, 0, 0, 0, 0, 0.32, 1.9, RED, share)
     }
   }
 

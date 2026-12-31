@@ -48,6 +48,10 @@ export async function verifyGameToken(token, { fetchImpl = fetch, settings = blo
 /** A guest's save key: their own 'guest-...' id, or anything else made into one. */
 export const asGuestId = (id) => (id.startsWith('guest-') ? id : `guest-${id}`).slice(0, MAX_ID)
 
+/** Tokens Boxity has said yes to -> who that is; the oldest go first. */
+const vouched = new Map()
+const VOUCHED_MOST = 5000
+
 /**
  * Who a joining player is, from their join options `{ playerId, name, token }`.
  * Resolves `{ playerId, verified, name?, carriedFrom }`, or throws when there's no id at all.
@@ -59,8 +63,9 @@ export const asGuestId = (id) => (id.startsWith('guest-') ? id : `guest-${id}`).
  *   guest id ('guest-...'), and anything else is made into one: a client can't open
  *   someone's account save by naming their account id. Off Boxity (development) any
  *   id goes.
- * - If Boxity can't be reached, the player still gets in, as a guest (see above), so
- *   an outage on the platform doesn't lock everyone out of the game.
+ * - If Boxity can't say (after a second try), a token it has vouched for before still counts.
+ *   Any other is told to try again (it throws): as a guest they'd find an empty game, and
+ *   what they earned in it would never reach their account.
  *
  * Only `verified` players count for Boxity leaderboards.
  */
@@ -78,23 +83,29 @@ export async function resolveIdentity(options, { fetchImpl = fetch, settings = b
 
   let answer
   try {
-    answer = await verifyGameToken(token, { fetchImpl, settings })
+    answer = await verifyGameToken(token, { fetchImpl, settings }).catch(() => verifyGameToken(token, { fetchImpl, settings }))
   } catch (err) {
-    console.warn(`[auth] Boxity can't be asked, ${claimed || 'player'} joins as a guest:`, err?.message || err)
-    return unverified()
+    const known = vouched.get(token)
+    console.warn(`[auth] Boxity can't be asked, ${claimed || 'player'} ${known ? 'was vouched for before' : 'has to try again'}:`, err?.message || err)
+    if (known) return known
+    throw new Error('Boxity unavailable, try again')
   }
   if (!answer) {
+    vouched.delete(token)
     console.warn(`[auth] Boxity rejected the token, ${claimed || 'player'} joins as a guest`)
     return unverified()
   }
   const { user, carriedFrom } = answer
-  return {
+  const identity = {
     playerId: String(user._id).slice(0, MAX_ID),
     verified: true,
     // The account's own name beats what the client says it is.
     name: user.displayName || user.username || undefined,
     carriedFrom: Array.isArray(carriedFrom) ? carriedFrom.map(String).filter(Boolean).slice(0, 10) : [],
   }
+  vouched.set(token, identity)
+  if (vouched.size > VOUCHED_MOST) vouched.delete(vouched.keys().next().value)
+  return identity
 }
 
 /**

@@ -2,7 +2,8 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 
 import { walkSpeed } from '@shared/logic'
-import { stepMover } from '@shared/mover'
+import { stepMover, turnTo } from '@shared/mover'
+import { ARENA, inArena } from '@shared/world'
 
 import { sfx } from '../audio/sfx'
 import { useBloxity } from '../bloxity/BloxityContext'
@@ -20,6 +21,8 @@ import useKeyboard from './useKeyboard'
 /** Left alone this long (ms), you start dancing by yourself, for DANCE_MS. */
 const BORED_MS = 14000
 const DANCE_MS = 3200
+/** How quickly you turn to where the swing button points (per second). */
+const AIM = 16
 
 /**
  * You: moved by your keys or the joystick, relative to the camera, swinging your scythe.
@@ -83,11 +86,12 @@ export function Player({ onAvatarReady }) {
 
   useFrame((_state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05)
-    const { avatar: me, player, input, camera, fight } = runtime
+    const { avatar: me, player, input, camera, fight, boss } = runtime
     const m = player.mover
     const k = keys.current
     const now = performance.now()
-    const { down, profile } = getGame()
+    const { down: fallen, ko, profile } = getGame()
+    const down = fallen || ko
     const free = !player.frozen && !down
 
     const pressed = k.jump || input.jump
@@ -108,6 +112,10 @@ export function Player({ onAvatarReady }) {
     const sin = Math.sin(camera.yaw)
     const cos = Math.cos(camera.yaw)
     const event = stepMover(m, -sin * ahead + cos * side, -cos * ahead - sin * side, jump, dt, walkSpeed(profile), fight.open)
+    // Turned by the swing button: you strike where you look, unless you're walking somewhere.
+    if (free && input.aim && !side && !ahead) turnTo(m, camera.yaw + Math.PI, AIM, dt)
+    // Before the room's boss you turn to it as you swing.
+    else if (free && boss.up && !side && !ahead && now - player.swungAt < 300 && inArena(m.x)) turnTo(m, Math.atan2(ARENA.x - m.x, ARENA.z - m.z), AIM, dt)
     if (event === 'jump') sfx.jump()
     else if (event === 'land') sfx.jumpLand()
     footsteps(m, dt)

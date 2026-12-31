@@ -1,5 +1,5 @@
 /**
- * What the sixteen scythes look like, as strokes of a pen: tubes, blades, shards, balls and
+ * What the nineteen scythes look like, as strokes of a pen: tubes, blades, shards, balls and
  * veins, all seen from the side as [along the reach, up]. `models.js` has a pen that makes them
  * solid, `ui/scytheIcon.js` one that draws the same thing flat, so an icon always matches.
  *
@@ -421,6 +421,64 @@ const DESIGNS = {
     pen.shard(-0.32, HEAD + 0.22, 0.42, 0.95, 0.3, '#14030a', '#c4183a', { thick: 0.215 })
     pen.shard(0.62, HEAD + 0.2, 3.5, 0.95, 0.28, '#14030a', '#c4183a', { thick: 0.2 })
     eye(pen, 0.14, HEAD + 0.26, 0.29, '#ff2a40', '#14030a')
+  },
+
+  /** The sun coming up behind a blade of white gold. */
+  dawn(pen, foot, s) {
+    shaft(pen, foot, { a: '#fff3d8', b: '#ffcf6a', ring: '#ff9a2e', wrap: '#c4182e', r: 0.12, collar: 2 })
+    const c = crescent(2.5, 0.9, 1.45, 0.5, 0.15)
+    const cy = HEAD + 0.5
+    // Its rays, long and short.
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * PI * 2 + 0.2
+      pen.shard(cos(a) * 0.36, cy + sin(a) * 0.36, a, i % 2 ? 0.42 : 0.72, 0.24, '#ff9a2e', '#fff2a8', { glow: true, thick: 0.06 })
+    }
+    row(pen, c, { n: 5, from: 0.26, to: 0.84, long: 0.5, lean: 0.75, color: '#ff9a2e', tip: '#fff7d0' })
+    pen.blade(c, { rim: '#e8881c', body: s.blade, lit: '#fff0b8', edge: s.edge, deep: '#ffb43a', steps: 16 })
+    crack(pen, c, [[0.24, 0.4], [0.4, 0.46], [0.56, 0.4], [0.72, 0.46], [0.9, 0.44]], 0.06, '#ff7a2e')
+    pen.orb(0, cy, 0.42, 0.42, 0.26, '#ff9a2e')
+    pen.orb(0, cy, 0.33, 0.33, 0.3, '#fff2a8', { glow: true })
+    pen.orb(-0.09, cy + 0.1, 0.09, 0.09, 0.31, '#ffffff', { glow: true, small: true })
+  },
+
+  /** A black moon before a burning ring. */
+  eclipse(pen, foot, s) {
+    const night = '#140c24'
+    shaft(pen, foot, { a: s.blade, b: night, ring: '#ffb03a', wrap: '#5a1a0c', r: 0.12, collar: 1.9 })
+    const c = course([[-0.4, 2.1, 0.45], [-0.5, 2.75, 0.62], [0.05, 3.3, 0.72], [0.9, 3.3, 0.78], [1.7, 2.7, 0.7], [2.2, 1.8, 0.4], [2.35, 0.95, 0.01]], 0.15)
+    row(pen, c, { n: 8, from: 0.14, to: 0.86, long: 0.46, wide: 0.4, lean: 0.6, color: '#ff7a1f', tip: '#fff0a0', glow: true })
+    pen.blade(c, { rim: '#ff8a2a', body: s.blade, lit: '#4a3470', edge: s.edge, deep: night, steps: 18 })
+    crack(pen, c, [[0.2, 0.34], [0.32, 0.54], [0.44, 0.34], [0.58, 0.54], [0.72, 0.36], [0.88, 0.48]], 0.055, '#ffb03a')
+    const [z, y] = [0.42, HEAD + 0.42]
+    ring(pen, z, y, 0.5, 0.085, '#ffd86a')
+    ring(pen, z, y, 0.62, 0.035, '#ff7a1f')
+    pen.orb(z, y, 0.46, 0.46, 0.22, night)
+    pen.orb(z + 0.32, y + 0.32, 0.12, 0.12, 0.2, '#ffffff', { glow: true, small: true })
+    pen.shard(0, HEAD + 0.06, 2.8, 0.9, 0.3, night, '#ff9a2e', { thick: 0.13 })
+  },
+
+  /** Two blades of broken sky, and a world breaking up between them. */
+  worldend(pen, foot, s) {
+    const deep = '#0a2c4c'
+    shaft(pen, foot, { a: '#1a5c8c', b: deep, ring: '#ff5af0', wrap: '#3a0c4a', r: 0.13, collar: 2 })
+    const c = crescent(2.7, 1.02, 1.6, 0.55, 0.16)
+    const back = course([[0, 2.1, 0.5], [-0.6, 2.5, 0.72], [-1.25, 2.4, 0.56], [-1.7, 1.8, 0.01]], 0.14)
+    for (const [k, off, long] of [[0.22, 0.52, 0.5], [0.4, 0.62, 0.6], [0.58, 0.56, 0.48], [0.76, 0.46, 0.36]]) {
+      const [z, y, , run] = c.at(k, 0)
+      const out = run + PI / 2
+      pen.shard(z + cos(out) * off * 0.5, y + sin(out) * off * 0.5, out - 0.45, long, 0.3, '#5cf0ff', '#ffffff', { glow: true, thick: 0.08 })
+    }
+    pen.blade(back, { rim: deep, body: '#8a1fb8', lit: '#d04cf0', edge: '#ffc4fa', deep: '#4a0c70', steps: 8, flip: true, jag: 0.08 })
+    pen.blade(c, { rim: deep, body: s.blade, lit: '#7af4ff', edge: s.edge, deep: '#0c6a9c', jag: 0.12, steps: 16 })
+    crack(pen, c, [[0.12, 0.34], [0.24, 0.56], [0.36, 0.32], [0.5, 0.56], [0.64, 0.34], [0.78, 0.54], [0.92, 0.42]], 0.075, '#ffffff')
+    crack(pen, back, [[0.15, 0.45], [0.5, 0.5], [0.85, 0.45]], 0.06, '#ffc4fa')
+    // The world.
+    const y = HEAD + 0.5
+    pen.orb(0, y, 0.44, 0.44, 0.34, '#1f7ae8')
+    pen.orb(-0.14, y + 0.12, 0.2, 0.15, 0.37, '#4fdc5a', { small: true })
+    pen.orb(0.17, y - 0.12, 0.16, 0.13, 0.37, '#4fdc5a', { small: true })
+    ring(pen, 0, y, 0.6, 0.045, '#ff5af0')
+    pen.shard(0.05, y + 0.45, PI / 2, 0.6, 0.3, '#ff5af0', '#ffffff', { glow: true, thick: 0.1 })
   },
 }
 

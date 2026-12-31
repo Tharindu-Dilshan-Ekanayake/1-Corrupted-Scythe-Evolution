@@ -333,6 +333,51 @@ export const THEMES = {
     },
   },
 
+  /** White marble and gold over the clouds, and what fell from there: ours, after the video's end. */
+  heaven: {
+    build(set, props, z, long, i) {
+      checker(props, z, long, '#ffffff', '#dfe6ff')
+      hills(set, z, long, { rise: '#c9d2f8', cap: '#ffffff', seed: i, stone: '#ffe08a', lip: 0.8 })
+      for (const s of [-1, 1]) set.addOn(s * (W - 0.4), 0, z - long / 2, 1, 0.8, long, '#ffc93a')
+    },
+    dress(set, props, z, i) {
+      const late = i > 20
+      lamps(set, z, { post: '#d9a02a', light: late ? '#ffb45c' : '#9fe8ff' })
+      arch(set, z - 0.8, '#ffffff', '#e8edff', { tall: 11.6, thick: 2.2, cap: '#ffc93a' })
+      // A golden way up the middle.
+      set.addOn(0, 0, z - STAGE.length / 2, 5.4, 0.06, STAGE.length, late ? '#ff9a3a' : '#ffd84a', SMOOTH)
+      for (const s of [-1, 1]) {
+        set.addOn(s * 2.95, 0, z - STAGE.length / 2, 0.5, 0.1, STAGE.length, '#ffffff', SMOOTH)
+        for (const d of [15.5, 31]) {
+          // Columns with golden heads, a banner down each.
+          const x = s * (W + 1.4)
+          set.addOn(x, 0, z - d, 3.6, 1.4, 3.6, '#ffc93a')
+          set.addOn(x, 1.4, z - d, 2.5, 10.6, 2.5, '#f4f6ff', BANDS)
+          set.addOn(x, 12, z - d, 3.8, 1.2, 3.8, '#ffc93a')
+          set.addOn(x, 13.2, z - d, 1.7, 1.7, 1.7, late ? '#ff8a3a' : '#7fe4ff', GLOW)
+          set.addOn(x - s * 1.36, 3.6, z - d, 0.2, 6.6, 1.6, late ? '#b01f3c' : '#4a7cf0', SMOOTH)
+          set.add(x - s * 1.5, 7.2, z - d, 0.16, 0.9, 0.9, '#fff0a0', GLOW, 0, Math.PI / 4)
+        }
+        for (let k = 0; k < 4; k += 1) {
+          // Clouds the hills go up into.
+          const x = s * (W + 6 + (k % 2) * 3.4)
+          const d = 6 + k * 11.5
+          const y = heightAt(6 + (k % 2) * 3.4) - 0.3
+          set.addOn(x, y, z - d, 5.4, 2.2, 7.4, '#ffffff', SMOOTH)
+          set.addOn(x + s * 0.6, y + 2.2, z - d - 0.8, 3.6, 1.6, 4.4, '#ffffff', SMOOTH)
+          set.addOn(x - s * 1.8, y, z - d + 2.6, 3, 1.4, 3.4, '#eaf2ff', SMOOTH)
+          // Halos adrift over them.
+          const ring = [x, 14.5 + ((k * 5 + i) % 4) * 1.3, z - d + 3]
+          for (let h = 0; h < 8; h += 1) set.add(ring[0] + Math.sin(h * 0.785) * 1.7, ring[1], ring[2] + Math.cos(h * 0.785) * 1.7, 1.45, 0.36, 0.36, '#ffe45c', GLOW, h * 0.785)
+        }
+        // What has got in even here.
+        for (const d of late ? [10.5, 20, 27, 37, 42] : [20, 37]) crack(set, s, z - d, '#a03cff')
+        crystals(props, s * (W + 0.9), UP, z - (s > 0 ? 24.5 : 11.5), 0.9, late ? '#ff8a3a' : '#8fe8ff')
+        shard(props, s, z - (s > 0 ? 40 : 26), 1, 1, '#a03cff')
+      }
+    },
+  },
+
   /** The hall behind the last wall. */
   crown: {
     build(set, props, z, long) {
@@ -358,5 +403,5 @@ export const THEMES = {
   },
 }
 
-/** Which theme stage `i` (0-17, and 18 for the hall) has. */
-export const themeOf = (i) => THEMES[i < 2 ? 'village' : i < 5 ? 'stone' : i < 8 ? 'bamboo' : i < 12 ? 'snow' : i < 15 ? 'crimson' : i < 18 ? 'abyss' : 'crown']
+/** Which theme stage `i` (0-23, and 24 for the hall) has. */
+export const themeOf = (i) => THEMES[i < 2 ? 'village' : i < 5 ? 'stone' : i < 8 ? 'bamboo' : i < 12 ? 'snow' : i < 15 ? 'crimson' : i < 18 ? 'abyss' : i < 24 ? 'heaven' : 'crown']

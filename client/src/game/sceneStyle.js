@@ -17,12 +17,20 @@ export const SKY = {
 }
 /** What the sky turns to further in, from stage `from` on (0 = the first). */
 export const DEEP_SKIES = [
+  { from: 21, top: '#f0a040', horizon: '#ffe6b4' },
+  { from: 18, top: '#5cb4ff', horizon: '#f4f8ff' },
   { from: 15, top: '#1a0838', horizon: '#5a1f9a' },
   { from: 12, top: '#5a1020', horizon: '#f08a6a' },
   { from: 8, top: '#5a8ee0', horizon: '#dcecff' },
   { from: 5, top: '#38b0e8', horizon: '#c4f4dc' },
   { from: 2, top: '#3a90e4', horizon: '#c0dcf4' },
 ]
+
+/** And over the places for friends, by `zone.away`. */
+export const FAR_SKIES = {
+  rift: { top: '#12062e', horizon: '#4a2a9a' },
+  battle: { top: '#3a8ef0', horizon: '#ffe2b0' },
+}
 
 export const LIGHTS = {
   hemiSky: '#f0f2ff',

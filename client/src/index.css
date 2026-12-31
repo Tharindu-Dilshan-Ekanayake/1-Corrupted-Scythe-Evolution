@@ -72,10 +72,11 @@
 .hud-top {
   top: calc(var(--px) * 8);
 }
+/* (The scythe's circle hangs 10 below the bar, and must not leave the screen.) */
 .hud-bottom {
   left: 0;
   right: 0;
-  bottom: calc(var(--px) * 6);
+  bottom: calc(var(--px) * 26);
 }
 /* The big words in the middle: over your head, where the fight still shows under them. */
 .hud-banner {

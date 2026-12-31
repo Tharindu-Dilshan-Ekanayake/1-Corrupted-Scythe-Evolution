@@ -168,10 +168,10 @@ export function scytheGeometry(i, rough = false) {
 /** The middle of a blade. */
 export const BLADE = new Vector3(0, HEAD - 0.05, 1)
 
-const SHOWN = new Vector3(1.3, 1.3, 1.3)
+const SHOWN = new Vector3(1.02, 1.02, 1.02)
 const LEANING = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.16)
 /** The ones for sale, floating behind their pads: which, how it stands and the middle of its blade. */
 export const FOR_SALE = SCYTHE_STANDS.map(({ x, z, h }, i) => {
-  const place = new Matrix4().compose(new Vector3(x - 1.5, h + 2.1, z - 0.9), LEANING, SHOWN)
+  const place = new Matrix4().compose(new Vector3(x - 1.1, h + 1.7, z - 0.7), LEANING, SHOWN)
   return { index: i + 1, place, blade: BLADE.clone().applyMatrix4(place) }
 })

@@ -1,4 +1,4 @@
-import { CHEST, EGGS, FIRST_SWINGS, HEAL, LOOT, REACH, REVIVE, SCYTHES, SPECIAL, STAGES, SWING_MS, DAMAGE_SPREAD, ZONES } from './balance.js'
+import { CHEST, EGGS, FIRST_SWINGS, HEAVEN, HEAL, LOOT, REACH, REVIVE, SCYTHES, SPECIAL, STAGES, SWING_MS, DAMAGE_SPREAD, ZONES } from './balance.js'
 import { blowOf, createChest, createWave, foesLeft, girth, isFoe, stepWave } from './combat.js'
 import { knob } from './knobs.js'
 import {
@@ -35,7 +35,7 @@ import {
   useScythe,
   wearAura,
 } from './logic.js'
-import { beforeZone, eggAt, inArena, LOBBY, northOf, padAt, portalAt, RING, SPAWN, stageAt, standAt, zoneAt } from './world.js'
+import { beforeZone, eggAt, inRift, isAway, LOBBY, northOf, padAt, portalAt, SPAWN, stageAt, stageStart, standAt, zoneAt } from './world.js'
 
 /** How far off an egg still counts as at it, and a foe as in reach (network lag). */
 const SLACK = 1.5
@@ -44,25 +44,28 @@ const EARLY = 60
 /** Quests under way are sent this often at most (ms); a finished one at once. */
 const QUEST_NEWS_MS = 2000
 
+/** Down where you're up again by yourself: before the boss, and among friends. */
+const ownWay = ({ where }) => where === 'battle' || where === 'arena'
+
 /**
  * One player's authoritative session: validates intents, pays Corruption and Wins, runs the
  * wave you're fighting, and reports what happened through `emit`.
  *
  * Transport-agnostic on purpose. The Colyseus room wraps one of these per client; the
  * offline mode wraps one for the local player. Either way the same rules run. What a whole
- * room shares (its boss, duels) is in arena.js, which the host hands over as `arena`.
+ * room shares (its boss, the Rift, the battle) is in arena.js, which the host hands over as `arena`.
  *
  * Events emitted (type, payload):
  * - 'profile' { profile, session }  full state, after anything structural
- * - 'swung'   { gain, corruption, level, from, special, hits: [id, damage, hp][] }
+ * - 'swung'   { gain, corruption, level, from, special, hits: [id, damage, hp][], boss }
  * - 'wave'    { open, wave }  how far you may walk, and who waits in the stage you've come to (null: nobody)
  * - 'loot'    { from, gain, wins, item?, x, z }  what somebody dropped
  * - 'cleared' { stage, open, chest? }  the wall behind the wave is gone
  * - 'hurt'    { hp, max }  'healed' { hp, max }
  * - 'died'    { stage, ms, revive, skip }  down; what getting up and going on costs
  * - 'revived' { hp, max }
- * - 'place'   { x, y, z, yaw, why }  the game moved you ('home', 'boss', 'duel'...)
- * - 'won'     { stage, wins, triple }
+ * - 'place'   { x, y, z, yaw, why }  the game moved you ('home', 'boss'...)
+ * - 'won'     { stage, wins }
  * - 'bought' { id }, 'hatched' {...}, 'aura' { id, isNew }, 'rebirth' {...}, 'reward' { label }
  * - 'refused' { reason: 'wins', need }
  * - 'away'    { ms, gain, from, to }
@@ -83,7 +86,7 @@ export class PlayerSession {
     this.onPlace = onPlace
     this.rand = rand
     this.dirty = false
-    /** Set by the room: its boss and its duels. */
+    /** Set by the room: its boss. */
     this.arena = null
 
     /** Stages cleared since you left home, and the wave in the one you're at. */
@@ -168,19 +171,19 @@ export class PlayerSession {
 
     /** Down, and up again on the spot. */
     revive(_payload, now) {
-      if (!this.down || !this.pay(reviveCost(this.down.stage, 'revive'))) return
+      if (!this.down || ownWay(this.down) || !this.pay(reviveCost(this.down.stage, 'revive'))) return
       this.getUp(now)
     },
 
     /** Down, and through the wall. */
     skip(_payload, now) {
-      if (!this.down || !this.pay(reviveCost(this.down.stage, 'skip'))) return
+      if (!this.down || this.down.where || !this.pay(reviveCost(this.down.stage, 'skip'))) return
       this.getUp(now)
       if (this.wave) this.clear(now, false)
     },
 
     giveUp(_payload, now) {
-      if (this.down) this.goHome('home', now)
+      if (this.down && !ownWay(this.down)) this.goHome('home', now)
     },
 
     /** Home by yourself: whatever you cleared is lost. */
@@ -253,6 +256,14 @@ export class PlayerSession {
       if (!this.down) this.arena?.join(this, now)
     },
 
+    /** Down into the Rift with whoever is there, and into the fight against each other. */
+    rift() {
+      if (!this.down) this.arena?.rift.join(this)
+    },
+    battle(_payload, now) {
+      if (!this.down) this.arena?.battle.join(this, now)
+    },
+
     claimDaily(_payload, now) {
       this.reward(claimDaily(this.profile, now))
     },
@@ -288,7 +299,7 @@ export class PlayerSession {
     const zone = zoneAt(p.x, p.z)
     const open = isZoneOpen(profile, zone)
     const hits = []
-    if (this.wave && !inArena(p.x)) {
+    if (this.wave && !isAway(p.x)) {
       const reach = (special ? SPECIAL.reach : REACH) + SLACK
       const base = hitDamage(profile, now) * (special ? SPECIAL.damage : 1)
       for (const f of this.wave.foes) {
@@ -300,13 +311,15 @@ export class PlayerSession {
     }
     const { gain, from, level } = addSwings(profile, special ? SPECIAL.gain : 1, now, open ? zone : -1)
     profile.stats.swings += 1
-    this.emit('swung', { gain, corruption: profile.corruption, level, from, special, hits })
-    this.arena?.struck(this, special, now)
+    // (Of the room's boss: how many hits that was.)
+    const boss = isAway(p.x) ? (this.arena?.struck(this, special, now, hits) ?? 0) : 0
+    this.emit('swung', { gain, corruption: profile.corruption, level, from, special, hits, boss })
     this.quest('swing', 1, now)
     if (profile.stats.swings >= FIRST_SWINGS) this.tutorial('swung')
     if (open) this.tutorial('trained')
-    for (const [id, , hp] of hits) if (hp <= 0) this.felled(this.wave.foes[id], now)
-    if (profile.passes.autoRebirth && canRebirth(profile) && !this.wave) this.rebirth(now)
+    if (inRift(p.x)) this.arena?.rift.paid(this, hits, now)
+    else for (const [id, , hp] of hits) if (hp <= 0) this.felled(this.wave.foes[id], now)
+    if (profile.passes.autoRebirth && canRebirth(profile) && !this.wave && !isAway(p.x)) this.rebirth(now)
   }
 
   /** `foe` is down: what it drops, and the way on once it was the last. */
@@ -316,13 +329,23 @@ export class PlayerSession {
     const kind = foe.kind === 'chest' ? (foe.golden ? 'rare' : 'chest') : foe.boss ? 'boss' : foe.golden ? 'golden' : 'foe'
     this.loot(kind, wave.stage, foe, now)
     if (foe.kind === 'chest') return
+    this.count(foe, now)
+    if (this.open === wave.stage && !foesLeft(wave)) this.clear(now, true)
+  }
+
+  /** One more of them down. */
+  count(foe, now) {
     this.profile.stats.kills += 1
     this.quest('kill', 1, now)
-    if (foe.boss) {
-      this.profile.stats.bosses += 1
-      this.quest('boss', 1, now)
-    }
-    if (this.open === wave.stage && !foesLeft(wave)) this.clear(now, true)
+    if (!foe.boss) return
+    this.profile.stats.bosses += 1
+    this.quest('boss', 1, now)
+  }
+
+  /** One in the Rift, by your hand: it drops what one in your best stage would. */
+  felledTogether(kind, foe, now) {
+    this.count(foe, now)
+    this.loot(kind, Math.max(0, this.profile.stats.best - 1), foe, now)
   }
 
   loot(kind, stage, { x, z }, now) {
@@ -384,9 +407,9 @@ export class PlayerSession {
     this.emit('revived', { hp: this.health, max: this.health })
   }
 
-  /** Puts you somewhere else, every wave behind you forgotten. */
-  place(x, z, yaw, why) {
-    this.open = 0
+  /** Puts you somewhere else, every wave behind you forgotten but the first `open`. */
+  place(x, z, yaw, why, open = 0) {
+    this.open = open
     this.wave = null
     this.stand = -1
     this.down = null
@@ -397,12 +420,11 @@ export class PlayerSession {
   }
 
   goHome(why) {
-    this.arena?.left(this)
     this.place(SPAWN.x + (this.rand() - 0.5) * 5, SPAWN.z + (this.rand() - 0.5) * 2, Math.PI, why)
   }
 
   rebirth(now) {
-    const result = applyRebirth(this.profile)
+    const result = applyRebirth(this.profile, now)
     if (!result.ok) return
     this.dirty = true
     this.emit('rebirth', result)
@@ -456,7 +478,7 @@ export class PlayerSession {
 
     if (this.down) {
       if (now >= this.down.until) this.goHome('home', now)
-    } else if (!inArena(p.x)) {
+    } else if (!isAway(p.x)) {
       const stage = stageAt(p.z)
       if (stage >= 0) this.tickStage(stage, p, dt, now)
       else this.tickLobby(p, dt, now)
@@ -479,9 +501,8 @@ export class PlayerSession {
     }
     // On a pad: the Wins are yours, and home you go.
     const pad = padAt(p.x, p.z)
-    if (!pad || pad.stage >= this.open) return
-    const { ok, ...result } = takeWins(this.profile, pad.stage, pad.triple, now)
-    if (!ok) return
+    if (pad < 0 || pad >= this.open) return
+    const result = takeWins(this.profile, pad, now)
     this.dirty = true
     this.goHome('won', now)
     this.emit('won', result)
@@ -504,8 +525,14 @@ export class PlayerSession {
   /** Where each of the lobby's portals takes you. */
   through(id, now) {
     if (id === 'boss') this.arena?.join(this, now)
-    else if (id === 'stages') this.place(0, LOBBY.minZ - 3, Math.PI, 'portal')
-    else if (id === 'duel') this.place(RING.x - RING.r - 4, RING.z, Math.PI / 2, 'portal')
+    // (At the friends' one a card asks what you want.)
+    else if (id === 'friends') return
+    else if (id === 'stages') {
+      // Past the last of the old stages it goes straight up to the first of the new ones.
+      // (That far in, between the pads: none of the dark floor before it is in sight.)
+      const high = this.profile.stats.best >= HEAVEN
+      this.place(0, high ? stageStart(HEAVEN) - 7 : LOBBY.minZ - 3, Math.PI, 'portal', high ? HEAVEN : 0)
+    }
     else {
       // The zone that pays the most of those open to you.
       const best = ZONES.reduce((a, zone, i) => (isZoneOpen(this.profile, i) && zone.mult > ZONES[a].mult ? i : a), 0)

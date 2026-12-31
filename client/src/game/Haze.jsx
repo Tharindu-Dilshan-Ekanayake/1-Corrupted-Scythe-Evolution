@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 
 import { useGame } from '../store/game'
 import { useQuality } from '../store/quality'
-import { DEEP_SKIES, SKY } from './sceneStyle'
+import { DEEP_SKIES, FAR_SKIES, SKY } from './sceneStyle'
 import { skyUniforms } from './skyState'
 
 /** At the thickest haze, how much of its usual reach is left. */
@@ -17,15 +17,17 @@ export function Haze() {
   const eventTop = useGame((s) => s.knobs.skyColor)
   const eventHorizon = useGame((s) => s.knobs.fogColor)
   const deep = useGame((s) => DEEP_SKIES.findIndex((d) => s.zone.stage >= d.from))
+  const away = useGame((s) => s.zone.away)
   const reach = useGame((s) => 1 - s.knobs.fogDensity * (1 - THICK))
   const near = useQuality((s) => s.settings.fogNear)
   const far = useQuality((s) => s.settings.viewDistance * 0.95)
   // An event's colours win over a stage's.
-  const sky = DEEP_SKIES[deep] ?? SKY
+  const sky = FAR_SKIES[away] ?? DEEP_SKIES[deep] ?? SKY
   const top = eventTop === SKY.top ? sky.top : eventTop
   const horizon = eventHorizon === SKY.horizon ? sky.horizon : eventHorizon
 
-  useEffect(() => {
+  // (With the very frame that shows the new place.)
+  useLayoutEffect(() => {
     skyUniforms.topColor.value.set(top).convertLinearToSRGB()
     skyUniforms.horizonColor.value.set(horizon).convertLinearToSRGB()
   }, [top, horizon])

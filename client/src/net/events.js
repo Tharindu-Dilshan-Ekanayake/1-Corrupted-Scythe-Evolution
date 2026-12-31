@@ -2,13 +2,16 @@ import { BOSSES, scytheById } from '@shared/balance'
 import { formatNumber } from '@shared/format'
 import { knobValues, setKnobs } from '@shared/knobs'
 import { questText } from '@shared/quests'
+import { riftFoes } from '@shared/rift'
 
 import { sfx } from '../audio/sfx'
-import { addBlast, dropped, openWall, setWave, struck } from '../game/fight'
+import { bossAct, clearBoss, dropped, moveRift, openWall, pushed, riftBurst, setRift, setWave, smacked, struck } from '../game/fight'
 import { burst, queueText } from '../game/fx/fxQueue'
 import { hushHits } from '../game/fx/popups'
 import { placePlayer, runtime } from '../game/runtime'
+import { settle } from '../game/ticker'
 import { getGame, guideOver, guideStep } from '../store/game'
+import { remotePlayers } from './remotePlayers'
 
 /** How long after the last hit of a wave the words come (ms). */
 const CLEAR_AFTER = 450
@@ -26,6 +29,18 @@ function corrupted(corruption, from, level) {
   sfx.levelUp()
   game.showLevelUp(level)
   burst({ ...atPlayer(1.6), count: 16, palette: 'confetti', speed: 6 })
+}
+
+/** Another player's name, or nothing. */
+const nameOf = (id) => remotePlayers.get(id)?.name ?? null
+
+function leaveRift(game) {
+  runtime.fallen = []
+  if (game.rift) game.setRift(null)
+}
+function leaveBattle(game) {
+  runtime.health.clear()
+  if (game.battle) game.setBattle(null)
 }
 
 /** One handler for each kind of event, by its name. */
@@ -82,10 +97,10 @@ const HANDLERS = {
   healed(health, game) {
     game.setHealth(health)
   },
-  died({ stage, ms, revive, skip }, game) {
+  died({ stage, ms, revive, skip, where, friends, again }, game) {
     game.closePanel()
-    game.setDown({ stage, until: Date.now() + ms, ms, revive, skip })
-    sfx.die()
+    game.setDown({ stage, until: Date.now() + ms, ms, revive, skip, where, friends })
+    if (!again) sfx.die()
   },
   revived(health, game) {
     game.setDown(null)
@@ -95,9 +110,13 @@ const HANDLERS = {
 
   place({ x, y, z, yaw, why, hp, max }, game) {
     placePlayer(x, y, z, { yaw })
+    settle()
     game.setDown(null)
+    game.setKo(null)
+    if (why !== 'rift') leaveRift(game)
+    if (why !== 'battle') leaveBattle(game)
     game.setHealth({ hp, max })
-    if (why === 'boss') {
+    if (why === 'boss' || why === 'rift' || (why === 'battle' && !game.battle)) {
       game.closePanel()
       sfx.portal()
     }
@@ -105,8 +124,8 @@ const HANDLERS = {
     if (why === 'fell') game.showToast('You fell! The portal is still open.')
   },
 
-  won({ wins, triple }, game) {
-    game.showBanner({ kind: 'won', wins, triple })
+  won({ wins }, game) {
+    game.showBanner({ kind: 'won', wins })
     burst({ ...atPlayer(2), count: 40, palette: 'gold', speed: 8 })
     sfx.win()
   },
@@ -152,15 +171,72 @@ const HANDLERS = {
     if (reason === 'wins') game.showToast(`You need ${formatNumber(need)} more ${need === 1 ? 'Win' : 'Wins'}!`)
   },
 
-  // --- The room's boss, and duels ---
+  // --- The room's boss ---
 
   boss({ up, kind, hp, max, ms }, game) {
     if (up && !game.boss?.up) sfx.boss()
     Object.assign(runtime.boss, { up, kind, share: up ? hp / max : 0 })
-    if (!up) runtime.blasts.length = 0
+    if (!up || !game.boss?.up) {
+      clearBoss()
+      game.setBossAct(null)
+    }
     game.setBoss({ up, kind, hp, max, at: Date.now() + ms })
   },
-  blast: addBlast,
+  bossAct(payload, game) {
+    bossAct(payload)
+    game.setBossAct({ act: payload.act, at: Date.now() + payload.ms, id: performance.now() })
+  },
+
+  // --- With friends ---
+
+  friends(friends, game) {
+    game.setFriends(friends)
+  },
+  rift(payload, game) {
+    setRift(payload)
+    const { kind, boss } = riftFoes(payload.depth)
+    game.setRift({ depth: payload.depth, kind, boss, at: payload.wait ? Date.now() + payload.wait : 0 })
+    if (payload.wait) return
+    if (boss) sfx.boss()
+    else sfx.reveal()
+    riftBurst()
+  },
+  riftAt: moveRift,
+  riftClear({ depth, wins, best, item }, game) {
+    setTimeout(() => {
+      hushHits()
+      game.showBanner({ kind: 'depth', depth, wins, best, item: item?.id })
+    }, CLEAR_AFTER)
+    burst({ ...atPlayer(2), count: 30, palette: 'gold', speed: 8 })
+    sfx.clear()
+  },
+  riftEnd({ depth, wins, best }, game) {
+    if (depth) game.showBanner({ kind: 'riftEnd', depth, wins, best })
+  },
+
+  battle({ phase, ms, you, list }, game) {
+    const old = game.battle?.phase
+    runtime.health.clear()
+    if (phase !== 'wait') for (const [id, , share, down] of list) if (!down) runtime.health.set(id, share)
+    game.setBattle({ phase, at: Date.now() + ms, you, list: list.map(([id, score, share, down]) => ({ id, score, share, down })) })
+    if (old && old !== phase && phase === 'fight') {
+      game.showBanner({ kind: 'go' })
+      sfx.boss()
+    }
+  },
+  smack: smacked,
+  push: pushed,
+  ko({ by }, game) {
+    game.setKo({ by })
+    sfx.die()
+  },
+  battleEnd({ won, winner, knockouts, wins }, game) {
+    game.showBanner({ kind: 'battle', won, winner: nameOf(winner), knockouts, wins })
+    if (won) burst({ ...atPlayer(2), count: 60, palette: 'gold', speed: 9 })
+    if (won) sfx.win()
+    else sfx.reveal()
+  },
+
   bossEnd({ won, wins, item }, game) {
     const boss = BOSSES.find((b) => b.id === runtime.boss.kind)
     if (!won) {
@@ -170,15 +246,6 @@ const HANDLERS = {
     game.showBanner({ kind: 'victory', text: `${boss?.name ?? 'Boss'} defeated!`, wins, item: item?.id })
     burst({ ...atPlayer(2), count: 60, palette: 'gold', speed: 9 })
     sfx.win()
-  },
-  duel({ phase, a, b, hp, ms, winner }, game) {
-    if (phase === 'ready' && (a === game.me || b === game.me)) sfx.boss()
-    game.setDuel(phase === 'over' ? null : { phase, a, b, hp, at: Date.now() + ms, winner })
-  },
-  duelEnd({ won, wins, streak }, game) {
-    game.showBanner(won ? { kind: 'victory', text: streak > 1 ? `${streak} in a row!` : 'You won the duel!', wins } : { kind: 'defeat', text: 'Better luck next time!' })
-    if (won) sfx.win()
-    else sfx.die()
   },
 }
 

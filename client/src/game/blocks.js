@@ -66,9 +66,12 @@ export class BlockSet {
     return this.add(x, base + sy / 2, z, sx, sy, sz, color, style, rotY)
   }
 
-  /** Appends every box of another set, moved to (x, z). */
-  mergeAt(other, x, z) {
-    for (let i = 0; i < other.data.length; i += FIELDS) this.data.push(other.data[i] + x, other.data[i + 1], other.data[i + 2] + z, ...other.data.slice(i + 3, i + FIELDS))
+  /** Appends every box of another set, `s` times as big and moved to (x, z). */
+  mergeAt(other, x, z, s = 1) {
+    for (let i = 0; i < other.data.length; i += FIELDS) {
+      const [a, b, c, w, h, d, ...rest] = other.data.slice(i, i + FIELDS)
+      this.data.push(a * s + x, b * s, c * s + z, w * s, h * s, d * s, ...rest)
+    }
     return this
   }
 

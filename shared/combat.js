@@ -76,11 +76,28 @@ export function stepWave(wave, dt, x, z, onHit) {
     if (z > start - 9) return
     wave.awake = true
   }
+  _you.x = x
+  _you.z = z
+  stepFoes(foes, dt, you, onHit, (f) => {
+    f.x = Math.max(1 - STAGE.half, Math.min(STAGE.half - 1, f.x))
+    f.z = Math.max(wallZ(stage) + 1.5, Math.min(start - 1, f.z))
+  })
+}
+const _you = { x: 0, z: 0 }
+const you = () => _you
+
+/**
+ * `dt` seconds of `foes`, each after whoever `targetOf(foe)` says ({ x, z }, or nobody). `onHit(foe)` for each blow
+ * that lands, `keep(foe)` puts one that got too far back.
+ */
+export function stepFoes(foes, dt, targetOf, onHit, keep) {
   for (let i = 0; i < foes.length; i += 1) {
     const f = foes[i]
     if (f.hp <= 0 || f.kind === 'chest') continue
-    const dx = x - f.x
-    const dz = z - f.z
+    const at = targetOf(f)
+    if (!at) continue
+    const dx = at.x - f.x
+    const dz = at.z - f.z
     const far = Math.hypot(dx, dz)
     f.yaw = Math.atan2(dx, dz)
     f.struck = Math.max(0, f.struck - dt)
@@ -113,8 +130,7 @@ export function stepWave(wave, dt, x, z, onHit) {
       o.x -= ox * push
       o.z -= oz * push
     }
-    f.x = Math.max(1 - STAGE.half, Math.min(STAGE.half - 1, f.x))
-    f.z = Math.max(wallZ(stage) + 1.5, Math.min(start - 1, f.z))
+    keep(f)
   }
 }
 

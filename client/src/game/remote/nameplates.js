@@ -19,7 +19,7 @@ import { runtime } from '../runtime'
 
 export const NAMEPLATE_POOL_SIZE = 11
 /** As many more for the foes in front of you (Actors.jsx). */
-export const FOE_TAGS = 6
+export const FOE_TAGS = 9
 
 /** Your bubble floats this far above your feet. */
 const LOCAL_BUBBLE_HEIGHT = TALL + 0.5

@@ -7,28 +7,33 @@ import { ARENA } from '@shared/world'
 import { useQuality } from '../../store/quality'
 import { asToyInstance, createToyInstances, disposeBlocks, PropBuilder } from '../blocks'
 import { sharedMaterials, STYLE } from '../materials'
-import { strikePose } from './bossPose'
+import { runtime } from '../runtime'
+import { ease, strikePose, thrown } from './bossPose'
 
 /**
  * The Kraken, one of the room's bosses, in a pool in the middle of the arena: a head that sways
  * and breathes (one mesh), eight arms that wind about (balls strung along a bend and their
- * suckers, all in one draw call) and the water in its rim of foam. The two arms at its sides come down on
- * you with a blast. Only there while it's up.
+ * suckers, all in one draw call) and the water in its rim of foam. An arm at its side stretches out and comes down on
+ * whom it's after; all eight beat the ground for a wave; it spits ink for the rain, hangs its head when it's dizzy, and
+ * goes under when it's beaten. Only there while it's up.
  */
 
 const ARMS = [
   // Which way (0 = towards you), and whether it stands up or lies on the water.
   { a: 0.5, up: false },
   { a: -0.5, up: false },
-  { a: 1.2, up: true, slams: true },
-  { a: -1.2, up: true, slams: true },
+  { a: 1.2, up: true, slams: 1 },
+  { a: -1.2, up: true, slams: -1 },
   { a: 1.95, up: false },
   { a: -1.95, up: false },
   { a: 2.6, up: true },
   { a: -2.6, up: true },
 ]
 const LINKS = 14
-const MAX = ARMS.length * LINKS * 2 + 2
+/** Balls of ink with their tails, and the stars it sees. */
+const INK_TAIL = 3
+const STARS = 6
+const MAX = ARMS.length * LINKS * 2 + 2 + 12 * INK_TAIL + STARS
 /** How wide its pool is, and how big it is itself: all of it in view under its health. */
 const POOL = 8.6
 const SIZE = 0.86
@@ -37,6 +42,11 @@ const SKIN = ['#5a1cb4', '#7a30e0', '#9a4cff', '#c07aff'].map((c) => new Color(c
 const SUCKER = new Color('#ffb4ea')
 const WHITE = new Color('#ffffff')
 const LID = new Color('#5a1cb4')
+const INK = [new Color('#ff5ad0'), new Color('#c93cff'), new Color('#8a2be8')]
+const STAR = new Color('#ffe23a')
+/** How far from the middle an arm reaches when it lies flat (m), and how far down it waits. */
+const REACHES = 11.6
+const DEEP = 14
 const EYE = { x: 1.72, y: 5, z: 2.5 }
 
 const UP = new Vector3(0, 1, 0)
@@ -51,7 +61,6 @@ const _under = new Vector3()
 const _c = new Color()
 
 const mix = (a, b, t) => a + (b - a) * t
-const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
 
 function headGeometry() {
   const p = new PropBuilder()
@@ -115,26 +124,28 @@ function bead(beads, x, y, z, dir, r, long, flat, color, flash) {
   n += 1
 }
 
-/** One arm: every link turns a little from the one before. `slam` runs -1 (drawn back) to 1 (down). */
-function drawArm(beads, arm, i, time, slam, flash) {
+/** One arm: every link turns a little from the one before. `back` is how far it's drawn back, `strike` how far down on the ground, `long` how stretched. */
+function drawArm(beads, arm, i, time, back, strike, aimed, long, limp, flash) {
   let out = 2.3
   let side = 0
   let y = 1.5
-  const strike = Math.max(0, slam)
-  const back = Math.max(0, -slam)
-  const base = arm.a * (1 - 0.7 * strike)
+  const base = arm.a * (1 - aimed * Math.max(strike, back * 0.6))
+  const still = (1 - strike) * (1 - limp * 0.7)
   for (let k = 0; k < LINKS; k += 1) {
     const t = k / (LINKS - 1)
     const r = mix(1.12, 0.24, t ** 0.85)
-    const step = mix(1.12, 0.62, t)
+    const step = mix(1.12, 0.62, t) * mix(1, long, Math.max(strike, back * 0.35))
     // How steeply this link goes up (0 = straight out, more than a quarter turn = back in).
     let rise
     if (arm.up) {
       rise = t < 0.35 ? mix(0.1, 1.5, ease(t / 0.35)) : t < 0.62 ? 1.5 : mix(1.5, -1.1, ease((t - 0.62) / 0.38))
-      rise = mix(rise + back * 0.35 * t, t < 0.25 ? 0.35 : -0.35, strike)
+      if (limp) rise = mix(rise, t < 0.2 ? 0.1 : -0.3, limp)
     } else rise = t < 0.3 ? -0.45 : mix(0, 3.3, ease((t - 0.5) / 0.5))
-    rise += Math.sin(time * 1.2 + i * 2.1 - t * 3.2) * 0.22 * t * (1 - strike)
-    const turn = Math.sin(time * 1.5 + i * 1.7 - t * 3) * 0.5 * t * (1 - strike)
+    // Right up over its head, and flat down on the ground.
+    rise = mix(rise, 0.7 + 1.15 * t, back)
+    rise = mix(rise, t < 0.25 ? 0.4 : -0.4, strike)
+    rise += Math.sin(time * 1.2 + i * 2.1 - t * 3.2) * 0.22 * t * still
+    const turn = Math.sin(time * 1.5 + i * 1.7 - t * 3) * 0.5 * t * still * (1 - back * 0.6)
     const flat = Math.cos(rise)
     const high = Math.sin(rise)
     // In the arm's own plane first (out, side), then round to where it is.
@@ -158,26 +169,64 @@ function drawArm(beads, arm, i, time, slam, flash) {
 }
 
 function draw({ head, beads, pool, rim }, time, dt) {
-  const { there, yaw, flash, slam } = strikePose(dt)
+  const p = strikePose(dt)
+  const { there, flash, back, strike, all, dizzy, rain, sink } = p
   head.visible = beads.visible = pool.visible = rim.visible = there
   if (!there) return
 
   n = 0
-  _root.compose(_p.set(ARENA.x, 0.1, ARENA.z), _q.setFromEuler(_e.set(0, yaw, 0)), _s.setScalar(SIZE))
-  for (let i = 0; i < ARMS.length; i += 1) drawArm(beads, ARMS[i], i, time, ARMS[i].slams ? slam : 0, flash)
+  // Up out of its pool when you come, and under again, round and round, when it's beaten.
+  const under = (1 - p.rise) * -DEEP - ease((sink - 0.25) / 0.75) * DEEP
+  const yaw = p.yaw + sink * sink * 9
+  const shiver = sink ? Math.sin(time * 60) * 0.25 * (1 - sink) : 0
+  const x = ARENA.x + shiver + p.jolt * 0.16
+  _root.compose(_p.set(x, 0.1 + under, ARENA.z), _q.setFromEuler(_e.set(0, yaw, 0)), _s.setScalar(SIZE))
+  for (let i = 0; i < ARMS.length; i += 1) {
+    const arm = ARMS[i]
+    const mine = !all && arm.slams === p.side
+    const share = all || mine ? 1 : 0
+    // (The other arm at its side goes up too, but stays there.)
+    const drawn = share || (arm.slams ? 0.4 : 0)
+    const long = mine ? Math.min(2.2, Math.max(0.75, p.far / REACHES)) : 1
+    drawArm(beads, arm, i, time * (1 + sink * 3), back * drawn + rain * (arm.up ? 0.55 : 0), strike * share, mine ? 1 : 0, long, dizzy, flash)
+  }
 
-  const breath = Math.sin(time * 1.7) * 0.018
+  const breath = Math.sin(time * 1.7) * 0.018 + rain * (0.05 + 0.03 * Math.sin(time * 24)) - all * strike * 0.09 + p.jolt * 0.03
   _root.compose(
-    _p.set(ARENA.x, 0.1 + Math.sin(time * 1.3) * 0.16, ARENA.z),
-    _q.setFromEuler(_e.set(Math.sin(time * 0.9) * 0.035 + slam * 0.09 - flash * 0.05, yaw, Math.sin(time * 0.7) * 0.04, 'YXZ')),
+    _p.set(x, 0.1 + under + Math.sin(time * 1.3) * 0.16 - dizzy * 0.9, ARENA.z),
+    _q.setFromEuler(
+      _e.set(
+        Math.sin(time * 0.9) * 0.035 - back * 0.16 + strike * 0.24 - rain * 0.34 + dizzy * (0.24 + Math.sin(time * 1.9) * 0.08) - flash * 0.06,
+        yaw + dizzy * Math.sin(time * 1.4) * 0.3,
+        Math.sin(time * 0.7) * 0.04 + dizzy * Math.sin(time * 2.4) * 0.17,
+        'YXZ',
+      ),
+    ),
     _s.set(SIZE * (1 + breath), SIZE * (1 - breath), SIZE * (1 + breath)),
   )
   _e.order = 'XYZ'
-  // It blinks now and then.
-  if (time % 3.7 < 0.13) for (const s of [1, -1]) bead(beads, s * EYE.x, EYE.y, EYE.z + 0.05, UP, 1.2, 1.24, 0.95, LID, flash)
+  // It blinks now and then, and can't keep its eyes open when it's dizzy.
+  if (dizzy > 0.3) for (const s of [1, -1]) bead(beads, s * EYE.x, EYE.y + 0.62, EYE.z + 0.05, UP, 1.24, 0.86, 1, LID, flash)
+  else if (time % 3.7 < 0.13 || sink) for (const s of [1, -1]) bead(beads, s * EYE.x, EYE.y, EYE.z + 0.05, UP, 1.2, 1.24, 0.95, LID, flash)
   head.setMatrixAt(0, _root)
   head.setColorAt(0, _c.setScalar(1 + flash * 0.8))
   head.instanceMatrix.needsUpdate = head.instanceColor.needsUpdate = true
+
+  // What isn't on it: ink in the air, and stars round its head.
+  _root.identity()
+  for (const blast of runtime.blasts) {
+    for (let k = 0; k < INK_TAIL && n < MAX; k += 1) {
+      const at = thrown(blast, 9, k * 60)
+      if (at) bead(beads, at.x, at.y, at.z, UP, 0.95 - k * 0.24, 0.95 - k * 0.24, 0.95 - k * 0.24, INK[k], 0)
+    }
+  }
+  if (dizzy > 0.05) {
+    for (let i = 0; i < STARS && n < MAX; i += 1) {
+      const a = time * 3.4 + (i / STARS) * Math.PI * 2
+      const size = (0.34 + 0.1 * Math.sin(time * 9 + i * 2)) * dizzy
+      bead(beads, ARENA.x + Math.sin(a) * 3.9, 10.4 + Math.sin(a * 2) * 0.4, ARENA.z + Math.cos(a) * 3.9, UP, size, size, size, STAR, 0)
+    }
+  }
   beads.count = n
   beads.instanceMatrix.needsUpdate = beads.instanceColor.needsUpdate = true
 }

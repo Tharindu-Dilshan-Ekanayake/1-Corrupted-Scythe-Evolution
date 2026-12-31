@@ -9,7 +9,7 @@ import { useBloxityStore } from '../bloxity/store'
 import { RENDER_SCALES, useQuality } from '../store/quality'
 import ErrorBoundary from '../ui/ErrorBoundary'
 import Actors from './actors/Actors'
-import FollowCamera from './FollowCamera'
+import FollowCamera, { CameraJump } from './FollowCamera'
 import GainFX from './fx/GainFX'
 import Particles from './fx/Particles'
 import Slashes from './fx/Slashes'
@@ -211,6 +211,7 @@ export function GameScene({ onReady }) {
         camera={{ position: [0, 6, 26], fov: 60, near: 0.5, far: settings.viewDistance }}
         onCreated={handleCreated}
       >
+        <CameraJump />
         <Haze />
         <ViewDistance far={settings.viewDistance} />
         <AspectFov />

@@ -361,6 +361,99 @@ function corruptor(p) {
   scythe(p, { long: 1.55, pole: '#2a1420', blade: '#1a1220', edge: '#ff2f4e', size: 1.25 })
 }
 
+/** Wings on the back: `n` feathers a side, the uppermost the longest. */
+function wings(p, color, tip, { n = 5, long = 1.25, y = 1.78, up = 1, from = 0.95 } = {}) {
+  for (const s of SIDES) {
+    p.bar('body', [[s * 0.1, y, -0.3, 0.1], [s * 0.55, y + 0.3 * up, -0.4, 0.09], [s * 0.95, y + 0.36 * up, -0.44, 0.03]], color, { sides: 5, ...KEEP })
+    for (let i = 0; i < n; i += 1) {
+      const a = from - i * 0.34
+      const size = long * (1 - i * 0.11)
+      const [x, h] = [s * (0.92 - i * 0.17), y + (0.36 - i * 0.05) * up]
+      p.plate('body', x, h, -0.42 - i * 0.012, [[-0.1, 0], [0.1, 0], [0.13, size * 0.55], [0, size], [-0.12, size * 0.5]], 0.045, i % 2 ? tip : color, { turn: [0, 0, -s * (Math.PI / 2 - a * up)], ...KEEP })
+    }
+  }
+}
+
+/** A ring of light over the head; `broken` ones have a piece missing. */
+function ringOver(p, color, { r = 0.33, y = 0.86, broken = 0, tilt = 0.12 } = {}) {
+  p.round('body', 0, Y + y, -0.02, [[r - 0.06, 0], [r, 0], [r, 0.06], [r - 0.06, 0.06], [r - 0.06, 0]], color, { sides: 14, open: broken, turn: [tilt, broken ? 0.7 : 0, 0], ...LIT })
+}
+
+function seraph(p) {
+  person(p, { skin: '#eef2ff', top: '#ffffff', cuff: '#ffc93a', leg: '#cfd8f4', belt: '#ffc93a', shoe: '#d9a02a', head: '#ffe9d2' })
+  wings(p, '#ffffff', '#d5def8', { n: 5, long: 1.15 })
+  ringOver(p, '#ffe45c')
+  // Hair of gold, and a blindfold.
+  p.round('body', 0, Y, 0, [[0.345, 0.38], [0.35, 0.5], [0.24, 0.65], [0, 0.69]], '#ffce5c', KEEP)
+  p.round('body', 0, Y, 0, [[0.36, 0.1], [0.36, 0.42], [0.33, 0.42], [0.33, 0.1]], '#ffce5c', { open: 2.4, ...KEEP })
+  p.band(0.24, 0.38, 1.2, '#4a7cf0')
+  slits(p, '#bff2ff', 0.29, { lift: 0.032 })
+  smirk(p)
+  p.brick('body', 0, 1.62, 0.27, 0.2, 0.5, 0.05, '#ffc93a', KEEP)
+  p.plate('body', 0, 1.6, 0.31, [[0, -0.15], [0.1, 0], [0, 0.15], [-0.1, 0]], 0.05, '#8fe8ff', LIT)
+  for (const s of SIDES) p.brick('body', s * 0.27, 0.74, 0.25, 0.44, 0.5, 0.06, '#ffffff', { turn: [-0.08, 0, s * 0.05] })
+  sword(p, { long: 1.5, wide: 0.1, blade: '#bff2ff', edge: '#ffffff', guard: '#ffc93a', bend: 0, lit: true })
+}
+
+function fallenSeraph(p) {
+  person(p, { skin: '#d9d2f4', top: '#2c2440', cuff: '#ffc93a', leg: '#1c162c', belt: '#8a5cff', shoe: '#ffc93a', head: '#efe8ff' })
+  wings(p, '#2c2440', '#8a5cff', { n: 5, long: 1.45, y: 1.86 })
+  wings(p, '#1c162c', '#5a3cb0', { n: 4, long: 1.15, y: 1.35, up: -0.7 })
+  ringOver(p, '#ffb02e', { r: 0.4, broken: 1.5, tilt: 0.3 })
+  p.round('body', 0, Y, 0, [[0.345, 0.38], [0.36, 0.5], [0.24, 0.66], [0, 0.7]], '#f4f0ff', KEEP)
+  p.round('body', 0, Y, 0, [[0.37, -0.1], [0.37, 0.42], [0.33, 0.42], [0.33, -0.1]], '#f4f0ff', { open: 2.3, ...KEEP })
+  eyes(p, { y: 0.28, white: '#c78aff', look: { glow: true } })
+  for (const s of SIDES) p.mark(flip([[0.1, 0.02], [0.13, 0.02], [0.14, 0.2], [0.09, 0.2]], s), '#8a5cff', { glow: true })
+  shoulders(p, '#ffc93a', { trim: '#2c2440', spikes: 3, long: 0.4, tip: '#fff3b8' })
+  p.brick('body', 0, 1.58, 0.03, 0.88, 0.5, 0.54, '#3c3058')
+  p.plate('body', 0, 1.56, 0.32, [[0, -0.26], [0.14, 0], [0, 0.26], [-0.14, 0]], 0.06, '#c78aff', LIT)
+  for (const s of SIDES) p.brick('body', s * 0.29, 0.72, 0.26, 0.44, 0.58, 0.07, '#2c2440', { turn: [-0.12, 0, s * 0.06] })
+  // A spear of black light.
+  staff(p, 1.4, 0.05, '#ffc93a', -1.05)
+  p.plate('armR', 0, HAND, 0, [[-0.05, 1.3], [-0.24, 1.55], [0, 2.4], [0.24, 1.55], [0.05, 1.3]], 0.07, '#8a5cff', { held: true, ...LIT })
+}
+
+function archon(p, great) {
+  // Silver, so that a golden one stands out; the big one is all gold.
+  const gold = great ? '#ffc93a' : '#c9d6f4'
+  const dark = great ? '#b5721a' : '#ffb52e'
+  const light = great ? '#ff8a3a' : '#7fe4ff'
+  person(p, { skin: gold, top: great ? '#fff3d0' : '#3a62c8', cuff: gold, leg: great ? '#e8dcc0' : '#2c4aa0', shoe: gold, belt: dark, head: gold })
+  // A helmet with no face, a slot of light down it.
+  p.round('body', 0, Y, 0, [[0.36, -0.02], [0.39, 0.25], [0.36, 0.5], [0.2, 0.68], [0, 0.72]], gold, { sides: 8 })
+  p.mark([[-0.03, 0.04], [0.03, 0.04], [0.03, 0.42], [-0.03, 0.42]], light, { r: 0.37, lift: 0.035, glow: true })
+  p.band(0.27, 0.34, 0.6, light, { r: 0.37, lift: 0.035, glow: true })
+  for (const s of SIDES) p.plate('body', s * 0.37, Y + 0.3, -0.04, flip([[-0.02, -0.1], [0.12, 0], [great ? 0.42 : 0.3, 0.5], [0.05, 0.28]], s), 0.07, '#fff3b8', { turn: [0, s * 0.3, 0], ...KEEP })
+  p.brick('body', 0, 1.6, 0.03, 0.96, 0.6, 0.58, gold)
+  p.brick('body', 0, 1.6, 0.33, 0.5, 0.09, 0.04, dark, KEEP)
+  p.ball('body', 0, 1.6, 0.33, 0.13, 0.13, 0.07, light, LIT)
+  shoulders(p, gold, { trim: dark, spikes: great ? 4 : 1, long: great ? 0.5 : 0.25, tip: '#fff3b8' })
+  for (const s of SIDES) p.brick('body', s * 0.28, 0.76, 0.27, 0.44, 0.44, 0.08, great ? '#b01f3c' : '#4a7cf0', { turn: [-0.12, 0, 0] })
+  if (great) {
+    halo(p, '#ffe45c', 11, 0.55)
+    cape(p, '#b01f3c', { long: 1.7, wide: 0.64, marks: '#ffc93a' })
+  }
+  // A hammer of light.
+  staff(p, 1.15, 0.055, dark, -0.5)
+  p.brick('armR', 0, HAND, 1.2, great ? 0.95 : 0.7, 0.42, 0.42, '#fff3b8', KEEP)
+  for (const s of SIDES) p.brick('armR', s * (great ? 0.5 : 0.38), HAND, 1.2, 0.12, 0.5, 0.5, light, LIT)
+}
+
+function firstReaper(p) {
+  person(p, { skin: '#fff3d8', top: '#f4f0ff', cuff: '#ffb02e', leg: '#d8d0ea', belt: '#ffb02e', shoe: '#ffb02e', head: '#1a1020' })
+  hood(p, '#f4f0ff', { point: 0.42, rim: '#ffb02e', open: 1.8, dark: '#ffe9b0' })
+  slits(p, '#ff5a2e', 0.29)
+  slits(p, '#ffb02e', 0.17, { r: 0.36 })
+  grin(p, { y: 0.05, wide: 0.16, white: '#ffb02e', look: { glow: true } })
+  halo(p, '#ffe45c', 9, 0.62)
+  wings(p, '#f4f0ff', '#ffb02e', { n: 4, long: 1.5, y: 1.9 })
+  shoulders(p, '#ffb02e', { trim: '#8c1f3c', spikes: 3, long: 0.55, tip: '#fff3b8' })
+  p.ball('body', 0, 1.56, 0.25, 0.19, 0.19, 0.1, '#ff6a2e', LIT)
+  for (const [x, y, t] of [[0.29, 1.74, -0.9], [-0.29, 1.74, 0.9], [0.25, 1.32, 0.8], [-0.25, 1.32, -0.8]]) p.plate('body', x, y, 0.265, [[-0.035, -0.14], [0.035, -0.02], [0.015, 0.16], [-0.03, 0.04]], 0.04, '#ffb02e', { turn: [0, 0, t], ...LIT })
+  for (const [x, c] of [[0.32, '#f4f0ff'], [-0.32, '#f4f0ff'], [0, '#8c1f3c']]) p.plate('body', x, 0, x ? 0.29 : 0.33, [[-0.2, 1], [-0.17, 0.4], [-0.05, 0.54], [0.03, 0.32], [0.12, 0.5], [0.2, 0.38], [0.2, 1]], 0.05, c)
+  scythe(p, { long: 1.6, pole: '#fff3d8', blade: '#ffb02e', edge: '#fff7c4', size: 1.35 })
+}
+
 function thug(p) {
   person(p, { skin: '#d9a585', top: '#27345e', leg: '#1d2546', belt: '#141a33', head: '#15161f' })
   // A black mask with a slit for the eyes, tied behind.
@@ -394,6 +487,11 @@ const DRAW = {
   wraith,
   herald,
   corruptor,
+  seraph,
+  fallenseraph: fallenSeraph,
+  archon,
+  goldenarchon: (p) => archon(p, true),
+  firstreaper: firstReaper,
 }
 
 function gravekeeper(p) {

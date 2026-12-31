@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { Arena } from '../../shared/arena.js'
-import { AD_REWARDS, AURAS, AWAY, BOSS, corruptionAt, DAILY_REWARDS, DAY_MS, DUEL, EGGS, FIRST_SWINGS, GEAR_SLOTS, ITEMS, levelCost, levelOf, PASSES, PETS, PLAYTIME_REWARDS, PRODUCTS, rebirthLevel, rebirthMultiplier, REVIVE, SCYTHES, SPECIAL, STAGES, SWING_MS, TRIPLE_MS, WALK_SPEED, ZONES } from '../../shared/balance.js'
+import { AD_REWARDS, AURAS, AWAY, BATTLE, BOSS, HEAVEN, RIFT, corruptionAt, DAILY_REWARDS, DAY_MS, EGGS, FIRST_SWINGS, GEAR_SLOTS, ITEMS, levelCost, levelOf, PASSES, PETS, PLAYTIME_REWARDS, nextPrize, PRODUCTS, REBIRTH_PRIZE, rebirthLevel, rebirthMultiplier, REVIVE, SCYTHES, SPECIAL, STAGES, SWING_MS, WALK_SPEED, ZONES } from '../../shared/balance.js'
 import { blowOf, createWave, foesLeft, stepWave } from '../../shared/combat.js'
 import { EMOTES, emoteId } from '../../shared/emotes.js'
-import { addSwings, applyAdReward, applyRebirth, bestTeam, buyProduct, buyScythe, buyZone, canRebirth, claimAway, claimDaily, claimPlaytime, claimQuest, countQuest, createProfile, createSession, dropItem, dropsOf, guideDone, hatchEgg, isZoneOpen, levelStatus, luckOf, maxHealth, normalizeProfile, petBonus, refreshQuests, rollAura, swingGain, takeWins, toggleItem, togglePet, useScythe } from '../../shared/logic.js'
+import { addSwings, applyAdReward, applyRebirth, bestTeam, buyProduct, buyScythe, buyZone, canRebirth, claimAway, claimDaily, claimPlaytime, claimQuest, countQuest, createProfile, createSession, dropItem, dropsOf, guideDone, hatchEgg, isZoneOpen, levelStatus, luckOf, maxHealth, normalizeProfile, padWins, petBonus, refreshQuests, rollAura, swingGain, takeWins, toggleItem, togglePet, useScythe } from '../../shared/logic.js'
 import { createMover, stepMover } from '../../shared/mover.js'
 import { PlayerSession } from '../../shared/session.js'
-import { ARENA, beforeZone, EGG_STANDS, eggAt, GATE, groundAt, inArena, keepInside, LOBBY, PAD, padAt, padZ, PEN, PORTAL, portalAt, PORTALS, RING, ROAD, SCYTHE_STANDS, SOLIDS, SPAWN, STAGE, stageAt, stageStart, standAt, wallZ, ZONE_SPOTS, zoneAt } from '../../shared/world.js'
+import { ARENA, BATTLE_AT, beforeZone, EGG_STANDS, eggAt, GATE, groundAt, inArena, inBattle, inRift, RIFT_AT, keepInside, LOBBY, PAD, padAt, padZ, PEN, PORTAL, portalAt, PORTALS, ROAD, SCYTHE_STANDS, SHELF, SOLIDS, SPAWN, STAGE, stageAt, stageStart, standAt, wallZ, ZONE_SPOTS, zoneAt } from '../../shared/world.js'
 
 const NOW = 1_800_000_000_000
 /** Somebody past the guide. */
@@ -18,9 +18,9 @@ const done = (p) => Object.assign(p, { tutorialStep: 99 })
 
 test('levels take what they take in the video', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(levelCost), [8, 30, 68, 120, 188, 302, 461, 674])
-  assert.deepEqual([levelOf(0), levelOf(7), levelOf(8), levelOf(38), levelOf(1e300)], [1, 1, 2, 3, 400])
+  assert.deepEqual([levelOf(0), levelOf(7), levelOf(8), levelOf(38), levelOf(1e300)], [1, 1, 2, 3, 1000])
   for (const n of [2, 9, 40, 250]) assert.deepEqual([levelOf(corruptionAt(n)), levelOf(corruptionAt(n) * (1 - 1e-9) - 1)], [n, n - 1])
-  assert.deepEqual([0, 1, 2, 3].map(rebirthLevel), [3, 10, 13, 16])
+  assert.deepEqual([0, 1, 2, 3].map(rebirthLevel), [3, 10, 15, 20])
   assert.deepEqual([0, 1, 2, 3].map(rebirthMultiplier), [1, 2, 5, 10])
 })
 
@@ -60,8 +60,21 @@ test('rebirth: back to nothing, but stronger', () => {
   p.corruption = corruptionAt(3)
   p.wins = 9
   assert.ok(canRebirth(p))
-  assert.deepEqual(applyRebirth(p), { ok: true, rebirths: 1, multiplier: 2, zone: null })
+  assert.deepEqual(applyRebirth(p), { ok: true, rebirths: 1, multiplier: 2, zone: 'Boxing Zone', prize: null })
   assert.deepEqual([p.corruption, p.wins, levelStatus(p).level, canRebirth(p)], [0, 9, 1, false])
+})
+
+test('every rebirth is felt: Corruption, Wins, and now and then a present', () => {
+  for (let r = 0; r < 100; r += 1) assert.ok(rebirthMultiplier(r + 1) / rebirthMultiplier(r) > 1.23, `rebirth ${r + 1}`)
+  const p = createProfile('a', 'A')
+  assert.equal(padWins(p, 5, NOW), STAGES[5].wins)
+  Object.assign(p, { rebirths: 4, corruption: corruptionAt(rebirthLevel(4)) })
+  p.stats.best = 6
+  const { prize } = applyRebirth(p, NOW)
+  assert.equal(p.wins, STAGES[5].wins * REBIRTH_PRIZE.grant.stages)
+  assert.ok(prize.includes('Wins') && p.boosts.corruption > NOW)
+  assert.equal(padWins(p, 5, NOW), STAGES[5].wins * 1.5)
+  assert.deepEqual([0, 4, 5, 9].map(nextPrize), [5, 5, 10, 10])
 })
 
 test('buying: only with enough Wins, only once', () => {
@@ -89,13 +102,12 @@ test('buying: only with enough Wins, only once', () => {
   assert.equal(buyProduct(p, 'toString', NOW).ok, false)
 })
 
-test('pads: the purple one pays three times, then charges', () => {
+test('a pad pays what its stage is worth, every time', () => {
   const p = createProfile('a', 'A')
-  assert.equal(takeWins(p, 3, false, NOW).wins, 25)
-  assert.equal(takeWins(p, 3, true, NOW).wins, 75)
-  assert.equal(takeWins(p, 3, true, NOW + 1000).ok, false)
-  assert.ok(takeWins(p, 3, true, NOW + TRIPLE_MS).ok)
-  assert.deepEqual([p.wins, p.stats.totalWins], [175, 175])
+  const { wins } = STAGES[3]
+  assert.deepEqual(takeWins(p, 3, NOW), { stage: 3, wins })
+  takeWins(p, 3, NOW)
+  assert.deepEqual([p.wins, p.stats.totalWins], [wins * 2, wins * 2])
 })
 
 test('eggs, pets and their stars', () => {
@@ -157,7 +169,7 @@ test('playtime gifts and ads: when they are ready, and once', () => {
   const s = createSession(NOW)
   assert.equal(claimPlaytime(p, s, 0, NOW).ok, false)
   p.stats.best = 10
-  assert.equal(claimPlaytime(p, s, 0, NOW + PLAYTIME_REWARDS[0].minutes * 60000).wins, 1200)
+  assert.equal(claimPlaytime(p, s, 0, NOW + PLAYTIME_REWARDS[0].minutes * 60000).wins, STAGES[9].wins * 0.3)
   assert.equal(claimPlaytime(p, s, 0, NOW + 1e9).ok, false)
   assert.equal(claimPlaytime(p, s, 99, NOW).ok, false)
   assert.ok(applyAdReward(p, s, 'corruption-boost', NOW).ok)
@@ -198,7 +210,7 @@ test('daily quests: three a day, then the bonus', () => {
 
 test('saves: anything odd is put right, a good one comes back as it was', () => {
   const fresh = createProfile('a', 'A')
-  for (const raw of [null, 5, 'x', {}, { v: 1, wins: 5 }, { v: 3, game: 'scythe', wins: 5 }]) assert.deepEqual(normalizeProfile(raw, 'a', 'A'), fresh)
+  for (const raw of [null, 5, 'x', {}, { v: 1, wins: 5 }]) assert.deepEqual(normalizeProfile(raw, 'a', 'A'), fresh)
   const odd = normalizeProfile({ v: 1, game: 'scythe', wins: -5, corruption: 'x', scythes: ['nope', 'fang'], scythe: 'void', pets: { nope: 3, bat: -1, constructor: 2 }, team: ['bat'], items: 7, gear: {}, auras: 'x', aura: 'void', zones: ['farm', 'golem'], passes: { luck: 'yes', speed: true }, stats: null, quests: 4, tutorialStep: 1e9 }, 'a', 'A')
   assert.deepEqual([odd.wins, odd.corruption, odd.scythes, odd.scythe, odd.pets, odd.team, odd.items, odd.gear, odd.aura, odd.zones, odd.passes], [0, 0, ['farm', 'fang'], 'farm', {}, [], {}, [], '', ['golem'], { speed: true }])
   const p = done(createProfile('a', 'A'))
@@ -228,13 +240,13 @@ test('everything is where you can get at it', () => {
     if (i) assert.ok(Math.abs(s.z - ZONE_SPOTS[i - 1].z) < PEN.size + 1.5, `zone ${i} next to the one before`)
   })
   assert.ok(LOBBY.maxX - ZONE_SPOTS[0].x - PEN.size / 2 < 2, 'up against the east wall')
-  assert.ok(clear(SPAWN.x, SPAWN.z) && clear(RING.x, RING.z) && PORTALS.every((s) => clear(s.x, s.z)))
+  assert.ok(clear(SPAWN.x, SPAWN.z) && PORTALS.every((s) => clear(s.x, s.z)))
+  for (const s of PORTALS) for (let k = 0; k <= 40; k += 1) assert.ok(clear((s.x * k) / 40, 20 + ((s.z - 20) * k) / 40), `nothing in the way to ${s.id}`)
   assert.ok(PORTALS.every((s) => portalAt(s.x, s.z) === s) && !portalAt(SPAWN.x, SPAWN.z) && inArena(ARENA.x))
   assert.deepEqual([standAt(0, 0), eggAt(0, 0), zoneAt(0, 0), stageAt(SPAWN.z)], [-1, -1, -1, -1])
   for (let i = 0; i < STAGES.length; i += 1) {
     assert.equal(stageAt(stageStart(i) - 1), i)
-    assert.deepEqual(padAt(PAD.x, padZ(i)), { stage: i, triple: false })
-    assert.deepEqual(padAt(-PAD.x, padZ(i)), { stage: i, triple: true })
+    assert.deepEqual([padAt(PAD.x, padZ(i)), padAt(-PAD.x, padZ(i)), padAt(0, padZ(i))], [i, -1, -1], 'one pad, to the right')
     assert.ok(padZ(i) < wallZ(i))
   }
 })
@@ -269,9 +281,9 @@ test('nobody walks through a wall, a fence or a wave', () => {
     const out = beforeZone(i, 6.5)
     walk(w, out.x, out.z, 0, 3)
   })
-  const up = walk(createMover(-15, 0, 0), SCYTHE_STANDS[12].x, SCYTHE_STANDS[12].z, 0)
+  const up = walk(createMover(SHELF.x + 2, 0, 0), SCYTHE_STANDS[12].x, SCYTHE_STANDS[12].z, 0)
   assert.ok(Math.abs(up.y - SCYTHE_STANDS[12].h) < 0.01)
-  assert.deepEqual(keepInside({ x: 999, z: 0 }, 0).x < ARENA.x + ARENA.r, true)
+  for (const at of [ARENA, RIFT_AT, BATTLE_AT]) assert.ok(keepInside({ x: at.x + 90, z: 0 }, 0).x < at.x + at.r)
   assert.ok(keepInside({ x: 99, z: 0 }, 0).x < LOBBY.maxX)
 })
 
@@ -336,6 +348,10 @@ function play(profile = createProfile('a', 'A'), rand = () => 0.5) {
       return this
     },
     got: (type) => events.filter(([t]) => t === type).map(([, p]) => p),
+    told: (type) => all.filter(([t]) => t === type).map(([, p]) => p),
+    get now() {
+      return now
+    },
   }
 }
 
@@ -374,17 +390,17 @@ test('swings have a rhythm, whirls a longer one', () => {
   assert.deepEqual([g.session.swings, g.session.whirls], [2, 1])
 })
 
-test('pads pay only for what is cleared, and purple ones only when charged', () => {
+test('pads pay only for what is cleared, and there is one a stage', () => {
   const p = done(createProfile('a', 'A'))
   p.corruption = 1e6
   const g = play(p)
   g.at(0, stageStart(0) - 5).wait(0.2).at(PAD.x, padZ(0)).wait(0.5)
   assert.equal(g.got('won').length, 0)
   g.fight(0).fight(1).at(-PAD.x, padZ(1)).wait(0.2)
-  assert.deepEqual(g.got('won'), [{ stage: 1, wins: 9, triple: true }])
-  g.fight(0).at(-PAD.x, padZ(0)).wait(1)
-  assert.equal(g.got('won').length, 1, 'still charging')
-  g.at(PAD.x, padZ(0)).wait(0.2)
+  assert.equal(g.got('won').length, 0, 'nothing to the left')
+  g.at(PAD.x, padZ(1)).wait(0.2)
+  assert.deepEqual(g.got('won'), [{ stage: 1, wins: STAGES[1].wins }])
+  g.fight(0).at(PAD.x, padZ(0)).wait(0.2)
   assert.equal(g.got('won').length, 2)
 })
 
@@ -437,7 +453,7 @@ test('eggs and zones: only standing there', () => {
   const g = play(p)
   g.send('hatch', { id: 'grave' }).send('zone', { index: 5 })
   assert.deepEqual([p.stats.hatched, p.zones], [0, []])
-  g.at(EGG_STANDS[0].x, EGG_STANDS[0].z - 3).send('hatch', { id: 'void' }).send('hatch', { id: 'grave' })
+  g.at(EGG_STANDS[0].x + 3, EGG_STANDS[0].z).send('hatch', { id: 'void' }).send('hatch', { id: 'grave' })
   assert.equal(p.stats.hatched, 1)
   g.at(beforeZone(5, 2).x, beforeZone(5, 2).z).send('zone', { index: 5 }).swing()
   assert.deepEqual(p.zones, ['knight'])
@@ -466,11 +482,12 @@ test('the boss: comes, takes hits, pays, and comes again', () => {
   assert.ok(g.arena.boss)
   g.send('boss')
   assert.ok(inArena(g.pos.x))
-  g.at(ARENA.x + 5, ARENA.z)
   const wins = p.wins
-  for (let i = 0; i < 100 && g.arena.boss; i += 1) {
-    g.at(ARENA.x + (i % 2 ? 6 : -6), ARENA.z).swing()
-  }
+  g.at(ARENA.x, ARENA.z + BOSS.from + 6).swing()
+  assert.equal(g.got('swung').at(-1).boss, 0, 'too far off')
+  for (let i = 0; i < BOSS.hits + 5 && !g.arena.boss.dying; i += 1) g.at(ARENA.x + (i % 2 ? 11 : -11), ARENA.z).swing()
+  assert.ok(g.arena.boss.dying && inArena(g.pos.x), 'it goes down while you watch')
+  g.wait(BOSS.dying / 1000 + 0.2)
   assert.equal(g.arena.boss, null)
   assert.ok(g.got('bossEnd')[0].won && p.wins > wins)
   assert.ok(!inArena(g.pos.x))
@@ -480,20 +497,62 @@ test('the boss: comes, takes hits, pays, and comes again', () => {
   assert.equal(g.arena.boss, null, 'gone if nobody beats it')
 })
 
-test('its blasts hurt, and falling there only sends you home', () => {
+test('the boss goes through its moves; standing still hurts, stepping aside and jumping do not', () => {
+  const start = () => {
+    const g = play(done(createProfile('a', 'A')), () => 0.5)
+    return g.wait(BOSS.first / 1000 + 1).send('boss')
+  }
+  const lazy = start()
+  lazy.wait(20)
+  const hurts = lazy.got('hurt').length
+  assert.ok(hurts >= 3 && lazy.got('died').length === 0, `hurt ${hurts} times`)
+  assert.deepEqual(lazy.told('bossAct').slice(0, 4).map((a) => a.act), BOSS.moves.slice(0, 4))
+
+  // Out of every circle, and up as each wave comes by.
+  const quick = start()
+  let t = 0
+  for (; t < 60 && quick.arena.boss; t += 0.1) {
+    const { blasts, waves } = quick.arena.fight
+    let { x, z } = quick.pos
+    for (let k = 0; k < 40 && blasts.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + 0.3); k += 1) {
+      const a = k * 0.7
+      x = ARENA.x + Math.sin(a) * (9 + (k % 4) * 4)
+      z = ARENA.z + Math.cos(a) * (9 + (k % 4) * 4)
+    }
+    const far = Math.hypot(x - ARENA.x, z - ARENA.z)
+    const up = waves.some((w) => w.at < quick.now + 150 && Math.abs(((quick.now - w.at) / 1000) * BOSS.wave.speed - far) < 3)
+    Object.assign(quick.pos, { x, z, y: up ? 1.5 : 0 })
+    quick.wait(0.1)
+  }
+  assert.equal(quick.got('hurt').length, 0)
+
+  // Dizzy: twice as much.
+  const g = start()
+  for (let i = 0; i < 300 && !(g.arena.boss.dizzy > g.now); i += 1) g.wait(0.1)
+  g.at(ARENA.x, ARENA.z + 11).swing()
+  assert.equal(g.got('swung').at(-1).boss, BOSS.dizzy.times)
+})
+
+test('whoever falls before the boss is up again in the arena, unhurt for a moment', () => {
   const g = play(done(createProfile('a', 'A')), () => 0.5)
-  g.wait(BOSS.first / 1000 + 1).send('boss').wait(12)
-  assert.ok(g.got('hurt').length >= 3)
-  assert.equal(g.got('died').length, 0)
-  assert.ok(!inArena(g.pos.x) && g.arena.boss)
+  g.wait(BOSS.first / 1000 + 1).send('boss').wait(BOSS.safe / 1000 + 0.1)
+  g.session.hurt(1000, g.now)
+  assert.deepEqual([g.got('died').length, g.got('ko').length, inArena(g.pos.x)], [0, 1, true])
+  g.send('giveUp').send('revive')
+  assert.ok(g.session.down)
+  g.wait(BOSS.down / 1000 + 0.2)
+  assert.ok(!g.session.down && g.session.health === 100 && inArena(g.pos.x))
+  assert.ok(g.arena.boss)
+  g.send('home')
+  assert.ok(!inArena(g.pos.x), 'home whenever you like')
   g.at(PORTAL.x, PORTAL.z).wait(0.2)
   assert.ok(inArena(g.pos.x), 'back through the portal')
 })
 
-test('the other portals: to Stage 1, to your best zone, to the ring', () => {
+test('the other portals: to Stage 1, to your best zone', () => {
   const p = done(createProfile('a', 'A'))
   const g = play(p)
-  const [stages, training, duel] = PORTALS
+  const [stages, training] = PORTALS
   g.at(stages.x, stages.z).wait(0.2)
   assert.ok(Math.abs(g.pos.x) < GATE.half && g.pos.z < LOBBY.minZ, 'in the gate')
   g.at(training.x, training.z).wait(0.2)
@@ -501,50 +560,154 @@ test('the other portals: to Stage 1, to your best zone, to the ring', () => {
   p.rebirths = 100
   g.at(training.x, training.z).wait(0.2)
   assert.equal(zoneAt(g.pos.x, g.pos.z), 4, 'the best that opens with rebirths')
-  g.at(duel.x, duel.z).wait(0.2)
-  const d = Math.hypot(g.pos.x - RING.x, g.pos.z - RING.z)
-  assert.ok(d > RING.r && d < RING.r + 6, 'beside the ring, not in it')
 })
 
-test('a duel: two in the ring, the better one wins', () => {
+/** `n` friends in one room, all past the guide: { g: [{ session, pos, profile, got, swing }], arena, wait }. */
+function friends(n, rand = () => 0.5) {
   let now = NOW
-  const all = []
-  const arena = new Arena({ now, emitAll: (type, payload) => all.push([type, payload]), rand: () => 0.5 })
-  const make = (id, x) => {
-    const pos = { x, y: 0, z: RING.z }
+  const arena = new Arena({ now, emitAll: () => {}, rand })
+  const g = Array.from({ length: n }, (_, i) => {
+    const profile = done(createProfile(`p${i}`, `P${i}`))
+    const pos = { x: 0, y: 0, z: 8, rotY: 0 }
     const events = []
-    const session = new PlayerSession(done(createProfile(id, id)), { now, emit: (t, p) => events.push([t, p]), getPosition: () => pos, onPlace: (p) => Object.assign(pos, p), rand: () => 0.5 })
-    arena.add(session, id)
-    return { pos, session, events }
+    const session = new PlayerSession(profile, { now, emit: (type, payload) => events.push([type, payload]), getPosition: () => pos, onPlace: (at) => Object.assign(pos, at), rand })
+    arena.add(session, `s${i}`)
+    return { session, pos, profile, got: (type) => events.filter(([t]) => t === type).map(([, p]) => p), swing: () => session.handle('swing', {}, now) }
+  })
+  const wait = (seconds) => {
+    for (let t = 0; t < seconds; t += 0.1) {
+      now += 100
+      arena.tick(0.1, now)
+      for (const { session } of g) if (arena.members.has(session)) session.tick(0.1, now)
+    }
   }
-  const a = make('a', RING.x - 1.5)
-  const b = make('b', RING.x + 1.5)
-  const step = (s) => {
-    for (let i = 0; i < s * 10; i += 1) arena.tick(0.1, (now += 100))
+  return { g, arena, wait, send: (i, type) => g[i].session.handle(type, {}, now) }
+}
+
+test('the Rift: friends fight the same foes, of any level, and each depth pays those who hit', () => {
+  const { g, arena, wait, send } = friends(3)
+  const [a, b, c] = g
+  a.profile.corruption = 1e12
+  a.profile.stats.best = 10
+  for (let i = 0; i < 3; i += 1) send(i, 'rift')
+  assert.ok(g.every((p) => inRift(p.pos.x)) && arena.friendsNews().rift === 3)
+  wait(RIFT.rest + 0.2)
+  const { foes } = arena.rift
+  assert.equal(foes.length, 5, 'more of them for more of you')
+  const beat = () => {
+    for (let k = 0; k < 400 && arena.rift.foes; k += 1) {
+      const f = arena.rift.foes.find((o) => o.hp > 0)
+      for (const p of [a, b]) {
+        Object.assign(p.pos, { x: f.x, z: f.z })
+        p.session.health = 100
+        p.swing()
+      }
+      c.session.health = 100
+      wait(0.3)
+    }
   }
-  step(0.1)
-  a.session.handle('swing', {}, now)
-  assert.deepEqual(arena.duel.hp, [100, 100], 'not before it starts')
-  step(DUEL.ready / 1000 + 0.2)
-  for (let i = 0; i < 20 && arena.duel; i += 1) {
-    a.session.handle('swing', {}, now)
-    step(0.3)
+  const before = foes[0].hp
+  Object.assign(b.pos, { x: foes[0].x, z: foes[0].z })
+  b.swing()
+  assert.equal(foes[0].hp, before - 1, 'a hit is a hit, whoever it is from')
+  beat()
+  assert.deepEqual(g.map((p) => p.profile.stats.depth), [1, 1, 0], 'who only looked on gets nothing')
+  assert.ok(a.got('riftClear')[0].wins >= Math.round(STAGES[9].wins * RIFT.prize.stages) && b.got('riftClear')[0].wins >= 1)
+  const one = swingGain(createProfile('x', 'X'), NOW)
+  assert.equal(swingGain({ ...createProfile('x', 'X'), scythe: 'watcher', stats: { depth: 10 } }, NOW), Math.round(25 * (1 + 10 * RIFT.power)) * one)
+  for (let d = 2; d <= RIFT.boss; d += 1) {
+    wait(RIFT.rest + 0.2)
+    if (d === RIFT.boss) assert.equal(arena.rift.foes.filter((f) => f.boss).length, 1)
+    beat()
   }
-  assert.equal(all.filter(([t, p]) => t === 'duel' && p.phase === 'over')[0][1].winner, 'a')
-  assert.equal(a.session.profile.wins, DUEL.prize.wins)
-  step(5)
-  assert.equal(arena.duel, null, 'not again until they have left the ring')
-  a.pos.x += 30
-  b.pos.x += 30
-  step(0.2)
-  a.pos.x -= 30
-  b.pos.x -= 30
-  step(DUEL.ready / 1000 + 0.3)
-  assert.equal(arena.duel.phase, 'fight')
-  a.pos.x += 30
-  step(0.2)
-  assert.equal(arena.duel, null)
-  assert.equal(b.session.profile.stats.duels, 1, 'leaving is losing')
-  arena.remove(a.session)
-  assert.equal(STAGE.half, 15)
+  assert.equal(a.profile.stats.depth, RIFT.boss)
+  send(0, 'home')
+  wait(0.2)
+  assert.deepEqual([a.got('riftEnd').length, a.got('riftEnd')[0].depth, a.got('riftEnd')[0].best, arena.friendsNews().rift], [1, RIFT.boss, true, 2])
+})
+
+test('down in the Rift: a friend beside you gets you up; alone you go home', () => {
+  const { g, arena, wait, send } = friends(2)
+  const [a, b] = g
+  send(0, 'rift')
+  send(1, 'rift')
+  a.session.hurt(1e6, NOW)
+  assert.ok(a.session.down && a.got('died')[0].where === 'rift')
+  Object.assign(b.pos, { x: a.pos.x + 15, z: a.pos.z })
+  wait(1)
+  assert.ok(a.session.down)
+  Object.assign(b.pos, { x: a.pos.x + 2, z: a.pos.z })
+  wait(RIFT.help + 0.3)
+  assert.ok(!a.session.down && a.got('revived').length === 1)
+  // Both down: nobody waits the whole time for a friend who can't come.
+  a.session.hurt(1e6, NOW + 5000)
+  b.session.hurt(1e6, NOW + 5000)
+  assert.ok(a.got('died').at(-1).ms === RIFT.alone && !a.got('died').at(-1).friends)
+  a.session.getUp(NOW + 5000)
+  b.session.getUp(NOW + 5000)
+  arena.remove(b.session)
+  a.session.hurt(1e6, NOW + 9000)
+  wait(RIFT.alone / 1000 + 6)
+  assert.ok(!inRift(a.pos.x) && !a.session.down)
+  assert.equal(arena.rift.members.size, 0)
+})
+
+test('friends against friends: level counts for nothing, five knockouts win, falling costs nothing', () => {
+  const { g, arena, wait, send } = friends(2)
+  const [a, b] = g
+  a.profile.corruption = 1e30
+  a.profile.stats.best = 5
+  send(0, 'battle')
+  wait(1)
+  assert.equal(arena.battle.phase, 'wait', 'nobody to fight yet')
+  send(1, 'battle')
+  wait(0.3)
+  assert.ok(inBattle(b.pos.x) && arena.battle.phase === 'ready')
+  a.swing()
+  wait(BATTLE.ready / 1000 + 0.2)
+  assert.deepEqual([arena.battle.phase, b.session.health], ['fight', 100])
+  const { wins } = b.profile
+  // Facing them hits, looking away doesn't.
+  Object.assign(b.pos, { x: a.pos.x, z: a.pos.z + 4 })
+  a.pos.rotY = Math.PI
+  a.swing()
+  assert.equal(b.session.health, 100)
+  wait(0.3)
+  a.pos.rotY = 0
+  a.swing()
+  assert.ok(Math.abs(b.session.health - 100 * (1 - BATTLE.hit)) < 0.01, 'the same share, whoever hits')
+  for (let k = 0; k < 400 && arena.battle.phase === 'fight'; k += 1) {
+    if (!b.session.down) Object.assign(b.pos, { x: a.pos.x, z: a.pos.z + 3 })
+    a.swing()
+    wait(0.3)
+  }
+  const [won, lost] = [a.got('battleEnd')[0], b.got('battleEnd')[0]]
+  assert.deepEqual([won.won, won.knockouts, won.winner, lost.won], [true, BATTLE.goal, 's0', false])
+  assert.equal(b.got('ko').length, BATTLE.goal)
+  assert.ok(won.wins >= STAGES[4].wins * BATTLE.prize.stages && b.profile.wins >= wins, 'nothing taken from who lost')
+  assert.equal(a.profile.stats.battles, 1)
+  wait(BATTLE.rest / 1000 + 0.3)
+  assert.equal(arena.battle.phase, 'ready', 'and again')
+  send(1, 'home')
+  wait(0.3)
+  assert.ok(arena.battle.phase === 'wait' && !inBattle(b.pos.x))
+})
+
+test('nobody fights in the lobby, and Heaven is one step away once you have been there', () => {
+  const { g, wait, send } = friends(2)
+  const [a, b] = g
+  Object.assign(b.pos, { x: 1, z: 8 })
+  a.swing()
+  assert.equal(b.session.health, 100)
+  a.profile.stats.best = HEAVEN
+  Object.assign(a.pos, { x: PORTALS[0].x, z: PORTALS[0].z })
+  wait(0.2)
+  assert.equal(stageAt(a.pos.z), HEAVEN, 'in the stage itself, under its own sky')
+  Object.assign(a.pos, { z: stageStart(HEAVEN) - 3 })
+  wait(0.2)
+  assert.deepEqual([a.session.open, a.session.wave.stage], [HEAVEN, HEAVEN])
+  Object.assign(b.pos, { x: PORTALS[3].x, z: PORTALS[3].z })
+  send(1, 'nothing')
+  wait(0.2)
+  assert.ok(!inRift(b.pos.x) && !inBattle(b.pos.x), 'the card asks first')
 })
